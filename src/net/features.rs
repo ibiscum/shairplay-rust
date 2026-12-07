@@ -247,6 +247,11 @@ mod tests {
     }
 
     #[test]
+    fn default_receiver_features_match_non_pin_profile() {
+        assert_eq!(receiver_features(), receiver_features_for_pairing(false));
+    }
+
+    #[test]
     #[cfg(not(feature = "video"))]
     fn audio_receiver_has_required_bits() {
         let f = receiver_features();
@@ -295,6 +300,18 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "video"))]
+    fn audio_receiver_keeps_non_implemented_mfi_bits_clear() {
+        let f = receiver_features();
+        assert_eq!(f & (1 << 26), 0, "Authentication8Mfi must stay off");
+        assert_eq!(
+            f & (1 << 51),
+            0,
+            "SupportsUnifiedPairSetupAndMfi must stay off"
+        );
+    }
+
+    #[test]
+    #[cfg(not(feature = "video"))]
     fn default_pairing_keeps_transient_bit() {
         let f = receiver_features_for_pairing(false);
         assert_ne!(
@@ -321,6 +338,25 @@ mod tests {
     #[cfg(feature = "video")]
     fn video_receiver_uses_uxplay_features() {
         assert_eq!(receiver_features(), 0x527FFEE6);
+    }
+
+    #[test]
+    #[cfg(feature = "video")]
+    fn video_receiver_keeps_ap2_and_legacy_pairing_bits_clear() {
+        let f = receiver_features();
+        assert_eq!(f & (1 << 27), 0, "SupportsLegacyPairing must stay off");
+        assert_eq!(f & (1 << 40), 0, "SupportsBufferedAudio must stay off");
+        assert_eq!(f & (1 << 41), 0, "SupportsPtp must stay off");
+        assert_eq!(
+            f & (1 << 46),
+            0,
+            "SupportsHkPairingAndAccessControl must stay off"
+        );
+        assert_eq!(
+            f & (1 << 48),
+            0,
+            "SupportsCoreUtilsPairingAndEncryption must stay off"
+        );
     }
 
     #[test]

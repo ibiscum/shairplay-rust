@@ -1260,7 +1260,6 @@ mod tests {
     use crate::crypto::rsa::test_rsa_key_arc;
     use crate::proto::http::{HttpRequest, HttpResponse};
     use crate::raop::connection::RaopShared;
-    use crate::raop::hls::HlsState;
     use crate::raop::{AudioFormat, AudioHandler, AudioSession, MemoryPairingStore};
     use std::sync::{Arc, Mutex};
 
@@ -1350,7 +1349,7 @@ mod tests {
             #[cfg(feature = "video")]
             eiv: None,
             #[cfg(feature = "hls")]
-            hls_state: HlsState::new(),
+            hls_state: std::sync::Arc::new(std::sync::Mutex::new(crate::raop::hls::HlsState::new())),
         }
     }
 
@@ -1881,6 +1880,7 @@ mod tests {
         assert!(conn.pair_verify.is_none());
     }
 
+    #[cfg(feature = "video")]
     #[tokio::test]
     async fn setup_initial_sets_video_eiv_into_connection_and_shared_state() {
         let mut conn = test_connection();
@@ -1894,6 +1894,7 @@ mod tests {
         assert_eq!(*conn.shared.video_eiv.read().unwrap(), Some(eiv));
     }
 
+    #[cfg(feature = "video")]
     #[tokio::test]
     async fn setup_initial_with_malformed_ekey_does_not_store_video_key() {
         let mut conn = test_connection();
@@ -1906,6 +1907,7 @@ mod tests {
         assert!(conn.shared.video_ekey.read().unwrap().is_none());
     }
 
+    #[cfg(feature = "video")]
     #[tokio::test]
     async fn setup_stream_realtime_legacy_path_under_video_feature() {
         let mut conn = test_connection();

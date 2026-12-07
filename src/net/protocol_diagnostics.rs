@@ -397,6 +397,34 @@ mod tests {
         assert!(disabled.is_empty());
     }
 
+    #[test]
+    fn trace_response_limits_header_count_and_reports_omitted_headers() {
+        let mut response = HttpResponse::new("RTSP/1.0", 200, "OK");
+        for index in 0..=MAX_HEADER_COUNT {
+            response.add_header(&format!("X-Test-{index:03}"), &format!("value-{index:03}"));
+        }
+        response.finish(None);
+
+        let events = capture_events(|| {
+            trace_response(HeaderDiagnostics::Redacted, &response, false);
+        });
+
+        assert!(events.contains("headers_omitted=1"));
+        assert!(events.contains("X-Test-000"));
+        assert!(events.contains("X-Test-063"));
+        assert!(!events.contains("X-Test-064"));
+    }
+
+    #[test]
+    fn trace_response_handles_missing_header_block_without_panicking() {
+        let no_head_delimiter = HttpResponse::new("RTSP/1.0", 200, "OK");
+        let unavailable_events = capture_events(|| {
+            trace_response(HeaderDiagnostics::Redacted, &no_head_delimiter, true);
+        });
+        assert!(unavailable_events.contains("RTSP response header block unavailable"));
+        assert!(!unavailable_events.contains("header_name="));
+    }
+
     #[cfg(feature = "dangerous-raw-headers")]
     #[test]
     fn raw_policy_matches_the_build_safety_gate() {

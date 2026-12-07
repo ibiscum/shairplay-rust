@@ -100,6 +100,16 @@ fn headers(path: &str, size: usize) -> Vec<u8> {
     format!("POST {path} RTSP/1.0\r\nContent-Length: {size}\r\n\r\n").into_bytes()
 }
 
+fn assert_response_order(response: &str, expected: &[&str]) {
+    let mut cursor = 0;
+    for token in expected {
+        let next = response[cursor..]
+            .find(token)
+            .unwrap_or_else(|| panic!("missing token {token:?} in response {response:?}"));
+        cursor += next + token.len();
+    }
+}
+
 #[tokio::test]
 async fn rejects_from_headers_without_waiting_for_body_or_dispatching() {
     for metadata in [
@@ -121,6 +131,7 @@ async fn rejects_from_headers_without_waiting_for_body_or_dispatching() {
         );
         assert!(response.contains("Connection: close\r\n"));
         assert_eq!(observed.dispatches.load(Ordering::SeqCst), 0);
+        assert!(observed.policies.load(Ordering::SeqCst) <= 1);
         task.await.unwrap();
     }
 }
@@ -137,11 +148,15 @@ async fn reapplies_policy_to_pipeline_and_preserves_larger_endpoint() {
     wire.extend_from_slice(&headers("/bounded", 34));
     // The invalid last request is already buffered; no further read is required to reject it.
     client.write_all(&wire).await.unwrap();
-    let response = String::from_utf8(read_closed(&mut client).await).unwrap();
+    let mut response = vec![0; 256];
+    let n = client.read(&mut response).await.unwrap();
+    let response = String::from_utf8(response[..n].to_vec()).unwrap();
     assert_eq!(response.matches("RTSP/1.0 200").count(), 2);
     assert_eq!(response.matches("RTSP/1.0 400").count(), 1);
+    assert_response_order(&response, &["RTSP/1.0 200", "RTSP/1.0 200", "RTSP/1.0 400"]);
     assert!(response.contains("Body-Bytes: 33\r\n"));
     assert!(response.contains("Body-Bytes: 131072\r\n"));
+    assert!(response.contains("Connection: close\r\n"));
     assert_eq!(observed.policies.load(Ordering::SeqCst), 3);
     assert_eq!(observed.dispatches.load(Ordering::SeqCst), 2);
     task.await.unwrap();
@@ -204,8 +219,12 @@ async fn completed_body_clears_deadline_and_next_request_gets_its_own() {
         first_deadline + Duration::from_secs(4)
     );
     assert_eq!(observed.policies.load(Ordering::SeqCst), 2);
-    let mut response = [0; 128];
-    assert!(client.read(&mut response).await.unwrap() > 0);
+    let mut response = vec![0; 256];
+    let n = client.read(&mut response).await.unwrap();
+    let response = String::from_utf8(response[..n].to_vec()).unwrap();
+    assert!(response.starts_with("RTSP/1.0 200"), "{response}");
+    assert!(response.contains("Body-Bytes: 33\r\n"), "{response}");
+    assert_eq!(observed.dispatches.load(Ordering::SeqCst), 1);
 }
 
 struct BoundedCallbacks(Arc<Observations>);
@@ -384,7 +403,9 @@ async fn encrypted_fragments_and_pipeline_use_identical_policy() {
     let plain = String::from_utf8(plain).unwrap();
     assert_eq!(plain.matches("RTSP/1.0 200").count(), 2);
     assert_eq!(plain.matches("RTSP/1.0 400").count(), 1);
+    assert_response_order(&plain, &["RTSP/1.0 200", "RTSP/1.0 200", "RTSP/1.0 400"]);
     assert!(plain.contains("Body-Bytes: 2048\r\n"));
+    assert!(plain.contains("Connection: close\r\n"));
     assert_eq!(handler.observed.policies.load(Ordering::SeqCst), 3);
     assert_eq!(handler.observed.dispatches.load(Ordering::SeqCst), 2);
 }

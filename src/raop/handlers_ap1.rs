@@ -638,7 +638,6 @@ mod ap2_tests {
     use crate::crypto::rsa::test_rsa_key_arc;
     use crate::proto::http::{HttpRequest, HttpResponse};
     use crate::raop::connection::RaopShared;
-    use crate::raop::hls::HlsState;
     use crate::raop::{AudioFormat, AudioHandler, AudioSession, MemoryPairingStore};
     use std::sync::{Arc, Mutex};
 
@@ -721,7 +720,7 @@ mod ap2_tests {
             #[cfg(feature = "video")]
             eiv: None,
             #[cfg(feature = "hls")]
-            hls_state: HlsState::new(),
+            hls_state: std::sync::Arc::new(std::sync::Mutex::new(crate::raop::hls::HlsState::new())),
         }
     }
 

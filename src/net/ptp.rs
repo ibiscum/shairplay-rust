@@ -340,6 +340,13 @@ mod tests {
     }
 
     #[test]
+    fn parse_follow_up_rejects_non_follow_up_type() {
+        let mut buf = vec![0u8; 54];
+        buf[0] = 0x00; // Sync type, not Follow_Up
+        assert!(parse_follow_up(&buf).is_none());
+    }
+
+    #[test]
     fn parse_follow_up_applies_negative_correction() {
         let mut buf = vec![0u8; 54];
         buf[0] = 0x08; // Follow_Up type
@@ -386,6 +393,36 @@ mod tests {
         // Early phase: negative jitter ignored
         let result = s.update(900_000, 500_000_000);
         assert_eq!(result, 1_000_000); // unchanged
+    }
+
+    #[test]
+    fn smoother_positive_jitter_late_is_divided_by_16() {
+        let mut s = OffsetSmoother::new();
+        s.update(1_000_000, 0);
+        // After 1s mastership, positive jitter is smoothed by /16.
+        let result = s.update(1_160_000, 1_500_000_000);
+        assert_eq!(result, 1_010_000);
+    }
+
+    #[test]
+    fn smoother_negative_jitter_late_is_clamped_and_divided_by_256() {
+        let mut s = OffsetSmoother::new();
+        s.update(10_000_000, 0);
+        // Very large negative jitter gets clamped to -2_500_000 then /256.
+        let result = s.update(1_000_000, 2_000_000_000);
+        assert_eq!(result, 9_990_235);
+    }
+
+    #[test]
+    fn smoother_reset_restores_first_sample_passthrough() {
+        let mut s = OffsetSmoother::new();
+        s.update(1_000_000, 0);
+        let smoothed = s.update(1_160_000, 1_500_000_000);
+        assert_eq!(smoothed, 1_010_000);
+
+        s.reset();
+        let reinitialized = s.update(2_500_000, 2_000_000_000);
+        assert_eq!(reinitialized, 2_500_000);
     }
 
     #[test]
@@ -497,5 +534,13 @@ mod anchor_tests {
         let anchor = PtpAnchor::new(1, 1234, 5, 0, 0);
         let local = anchor.local_playout_time(5678, 100);
         assert_eq!(local, 4_999_999_900);
+    }
+
+    #[test]
+    fn anchor_uses_wrapping_rtp_delta() {
+        let anchor = PtpAnchor::new(1, u32::MAX - 100, 10, 0, 44100);
+        // RTP wrapped: delta should be 200 samples, not a large negative jump.
+        let local = anchor.local_playout_time(99, 0);
+        assert_eq!(local, 10_004_535_147);
     }
 }

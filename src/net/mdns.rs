@@ -395,17 +395,17 @@ mod ap1_tests {
                 .map(|(_, v)| v.as_str())
         };
 
-        assert_eq!(find("txtvers"), Some("1"));
-        assert_eq!(find("ch"), Some("2"));
-        assert_eq!(find("sv"), Some("false"));
-        assert_eq!(find("da"), Some("true"));
-        assert_eq!(find("sr"), Some("44100"));
-        assert_eq!(find("ss"), Some("16"));
+        assert_eq!(find("txtvers"), Some(RAOP_TXTVERS));
+        assert_eq!(find("ch"), Some(RAOP_CH));
+        assert_eq!(find("sv"), Some(RAOP_SV));
+        assert_eq!(find("da"), Some(RAOP_DA));
+        assert_eq!(find("sr"), Some(RAOP_SR));
+        assert_eq!(find("ss"), Some(RAOP_SS));
         assert_eq!(find("pw"), Some("true"));
-        assert_eq!(find("vn"), Some("3"));
-        assert_eq!(find("tp"), Some("TCP,UDP"));
-        assert_eq!(find("md"), Some("0,1,2"));
-        assert_eq!(find("ek"), Some("1"));
+        assert_eq!(find("vn"), Some(RAOP_VN));
+        assert_eq!(find("tp"), Some(RAOP_TP));
+        assert_eq!(find("md"), Some(RAOP_MD));
+        assert_eq!(find("ek"), Some(RAOP_EK));
     }
 
     #[test]
@@ -467,14 +467,18 @@ mod tests {
         };
 
         // AP2 _raop._tcp must have these fields (matching shairport-sync)
-        assert_eq!(find("vn"), Some("65537")); // AP2 version, not "3"
-        assert_eq!(find("tp"), Some("TCP,UDP")); // TCP for AP1 fallback, UDP for AP2
+        assert_eq!(find("vn"), Some(RAOP_AP2_VN)); // AP2 version, not "3"
+        assert_eq!(find("tp"), Some(RAOP_TP)); // TCP for AP1 fallback, UDP for AP2
         assert!(find("ft").unwrap().contains(",")); // features has hi,lo
         assert!(find("pk").is_some()); // Ed25519 public key
         assert!(find("sf").is_some()); // status flags
-        assert_eq!(find("cn"), Some("0,1"));
-        assert_eq!(find("da"), Some("true"));
+        assert_eq!(find("cn"), Some(RAOP_AP2_CN));
+        assert_eq!(find("da"), Some(RAOP_DA));
         assert_eq!(find("pw"), Some("false"));
+        assert_eq!(find("md"), Some(RAOP_MD));
+        assert_eq!(find("vs"), Some(AP2_SRCVERS));
+        assert_eq!(find("ov"), Some(AP2_OSVERS));
+        assert_eq!(find("fv"), Some(AP2_FW_VERSION));
     }
 
     #[test]
@@ -503,10 +507,13 @@ mod tests {
         assert!(find("features").is_some());
         assert!(find("flags").is_some());
         assert!(find("gid").is_some());
-        assert_eq!(find("model"), Some("AppleTV2,1"));
-        assert_eq!(find("protovers"), Some("1.1"));
+        assert_eq!(find("model"), Some(GLOBAL_MODEL));
+        assert_eq!(find("protovers"), Some(AP2_PROTOVERS));
         assert!(find("pi").is_some());
         assert!(find("pk").is_some());
+        assert_eq!(find("srcvers"), Some(AP2_SRCVERS));
+        assert_eq!(find("osvers"), Some(AP2_OSVERS));
+        assert_eq!(find("fv"), Some(AP2_FW_VERSION));
         assert_eq!(find("vv"), Some("2"));
     }
 
@@ -556,6 +563,37 @@ mod tests {
         assert_eq!(airplay("features"), Some("0x405D4A00,0x14340"));
         assert_eq!(raop("sf"), Some("0x204"));
         assert_eq!(airplay("flags"), Some("0x204"));
+    }
+
+    #[test]
+    #[cfg(not(feature = "video"))]
+    fn ap2_paired_pin_device_sets_setup_flag_and_keeps_features_synced() {
+        let info = AirPlayServiceInfo::new_airplay2(
+            "Test Speaker",
+            7000,
+            &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
+            false,
+            "abcd1234",
+            "my-uuid-here",
+            true,
+            true,
+        );
+        let raop = |key: &str| {
+            info.raop_txt
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        let airplay = |key: &str| {
+            info.airplay_txt
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+
+        assert_eq!(raop("ft"), airplay("features"));
+        assert_eq!(raop("sf"), Some("0x604"));
+        assert_eq!(airplay("flags"), Some("0x604"));
     }
 
     #[test]

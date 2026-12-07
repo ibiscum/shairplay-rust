@@ -587,6 +587,7 @@ fn spawn_accept_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::{Ipv4Addr, SocketAddrV4};
 
     struct OkHandler {
         disconnect: bool,
@@ -721,5 +722,63 @@ mod tests {
         client.write_all(b"encrypted").await.unwrap();
         drop(client);
         task.await.unwrap();
+    }
+
+    struct RejectCallbacks;
+
+    impl HttpdCallbacks for RejectCallbacks {
+        fn conn_init(
+            self: Arc<Self>,
+            _local: SocketAddr,
+            _remote: SocketAddr,
+        ) -> Option<Box<dyn ConnectionHandler>> {
+            None
+        }
+    }
+
+    #[tokio::test]
+    async fn bind_listener_exact_port_fails_when_busy() {
+        let occupied = TcpListener::bind(SocketAddr::V4(SocketAddrV4::new(
+            Ipv4Addr::LOCALHOST,
+            0,
+        )))
+        .await
+        .unwrap();
+        let occupied_port = occupied.local_addr().unwrap().port();
+
+        let result = bind_listener(IpAddr::V4(Ipv4Addr::LOCALHOST), occupied_port, false).await;
+        assert!(matches!(result, Err(NetworkError::Io(_))));
+    }
+
+    #[tokio::test]
+    async fn bind_listener_auto_port_advances_when_requested_port_is_busy() {
+        let occupied = TcpListener::bind(SocketAddr::V4(SocketAddrV4::new(
+            Ipv4Addr::LOCALHOST,
+            0,
+        )))
+        .await
+        .unwrap();
+        let occupied_port = occupied.local_addr().unwrap().port();
+
+        let rebound = bind_listener(IpAddr::V4(Ipv4Addr::LOCALHOST), occupied_port, true)
+            .await
+            .unwrap();
+        let rebound_port = rebound.local_addr().unwrap().port();
+        assert_ne!(rebound_port, occupied_port);
+    }
+
+    #[tokio::test]
+    async fn start_is_idempotent_while_running() {
+        let callbacks = Arc::new(RejectCallbacks);
+        let mut server = HttpServer::new(callbacks, 1);
+
+        let first = server.start(0).await.unwrap();
+        let second = server.start(first.saturating_add(1)).await.unwrap();
+        assert_eq!(first, second);
+        assert!(server.is_running());
+        assert_eq!(server.port(), first);
+
+        server.stop().await;
+        assert!(!server.is_running());
     }
 }

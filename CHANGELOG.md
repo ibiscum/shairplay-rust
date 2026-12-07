@@ -20,6 +20,8 @@
 * **crypto:** simplify AP2 shared-key parsing to avoid hard-coded key initializer patterns flagged by static analysis
 * **crypto:** refactor video key truncation helper to avoid zero-initialized key/IV patterns flagged by static analysis
 * **dacp:** add regression coverage for non-UTF8 status handling, generic HTTP 2xx acceptance, and wrapper path mapping completeness
+* **net:** fix AP2-only test feature gating (`hls`/`video`) and expand regression coverage for feature bitmasks, mDNS TXT flags, protocol-header diagnostics, and PTP timing edge cases
+* **net:** strengthen RTSP ingestion/server regressions for request sequencing, close semantics, bind auto-port behavior, and server start idempotence
 * **tests:** make all-features unit tests deterministic without external RSA env vars and clear manifest hygiene warnings
 
 ## [0.10.0](https://github.com/metaneutrons/shairplay-rust/compare/v0.9.1...v0.10.0) (2026-09-06)
