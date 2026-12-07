@@ -18,9 +18,9 @@ fn sha512_16(parts: &[&[u8]]) -> [u8; 16] {
         h.update(p);
     }
     let digest = h.finalize();
-    let mut out = [0u8; 16];
-    out.copy_from_slice(&digest[..16]);
-    out
+    digest[..16]
+        .try_into()
+        .expect("sha512 digest slice must be 16 bytes")
 }
 
 /// Derive the intermediate `eaesKey` from the FairPlay-decrypted key and the
