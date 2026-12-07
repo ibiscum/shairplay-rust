@@ -477,7 +477,7 @@ pub(crate) fn handle_set_parameter(
 mod tests {
     use super::*;
     use crate::crypto::pairing::Pairing;
-    use crate::crypto::rsa::RsaKey;
+    use crate::crypto::rsa::test_rsa_key_arc;
     use crate::raop::connection::RaopShared;
     use crate::raop::{AudioFormat, AudioHandler, AudioSession};
     use std::sync::{Arc, Mutex};
@@ -504,7 +504,7 @@ mod tests {
 
     fn test_connection(handler: Arc<RecordingHandler>) -> RaopConnection {
         let shared = Arc::new(RaopShared {
-            rsakey: Arc::new(RsaKey::from_env(None).unwrap()),
+            rsakey: test_rsa_key_arc(),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr: vec![0u8; 6],
             password: String::new(),
@@ -635,7 +635,7 @@ mod tests {
 mod ap2_tests {
     use super::*;
     use crate::crypto::pairing::Pairing;
-    use crate::crypto::rsa::RsaKey;
+    use crate::crypto::rsa::test_rsa_key_arc;
     use crate::proto::http::{HttpRequest, HttpResponse};
     use crate::raop::connection::RaopShared;
     use crate::raop::hls::HlsState;
@@ -674,7 +674,7 @@ mod ap2_tests {
 
     fn test_connection(handler: Arc<RecordingHandler>, local_addr: Vec<u8>) -> RaopConnection {
         let shared = Arc::new(RaopShared {
-            rsakey: Arc::new(RsaKey::from_env(None).unwrap()),
+            rsakey: test_rsa_key_arc(),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr: vec![0, 1, 2, 3, 4, 5],
             password: String::new(),

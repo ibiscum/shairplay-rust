@@ -160,4 +160,59 @@ mod tests {
 
         assert_eq!(cipher.leftover_count, before);
     }
+
+    #[test]
+    fn leftover_count_transitions_follow_chunk_boundaries() {
+        let (key, iv) = random_key_iv();
+        let mut cipher = VideoCipher::new(&key, &iv);
+
+        let mut one = [0u8; 1];
+        cipher.decrypt(&mut one);
+        assert_eq!(cipher.leftover_count, 15);
+
+        let mut fourteen = [0u8; 14];
+        cipher.decrypt(&mut fourteen);
+        assert_eq!(cipher.leftover_count, 1);
+
+        let mut last = [0u8; 1];
+        cipher.decrypt(&mut last);
+        assert_eq!(cipher.leftover_count, 0);
+
+        let mut aligned = [0u8; 16];
+        cipher.decrypt(&mut aligned);
+        assert_eq!(cipher.leftover_count, 0);
+
+        let mut seventeen = [0u8; 17];
+        cipher.decrypt(&mut seventeen);
+        assert_eq!(cipher.leftover_count, 15);
+    }
+
+    #[test]
+    fn empty_payload_with_no_leftover_is_noop() {
+        let (key, iv) = random_key_iv();
+        let mut cipher = VideoCipher::new(&key, &iv);
+        assert_eq!(cipher.leftover_count, 0);
+
+        let mut empty: [u8; 0] = [];
+        cipher.decrypt(&mut empty);
+
+        assert_eq!(cipher.leftover_count, 0);
+    }
+
+    #[test]
+    fn split_at_15_and_1_matches_single_pass() {
+        let (key, iv) = random_key_iv();
+        let mut chunked = vec![0x5Au8; 32];
+        let mut single = chunked.clone();
+
+        let mut cipher_a = VideoCipher::new(&key, &iv);
+        cipher_a.decrypt(&mut chunked[..15]);
+        cipher_a.decrypt(&mut chunked[15..16]);
+        cipher_a.decrypt(&mut chunked[16..]);
+
+        let mut cipher_b = VideoCipher::new(&key, &iv);
+        cipher_b.decrypt(&mut single);
+
+        assert_eq!(chunked, single);
+    }
 }

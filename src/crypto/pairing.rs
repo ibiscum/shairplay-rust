@@ -185,3 +185,78 @@ impl PairingSession {
         self.derive_key_internal(salt, key_len)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn seeded_pairing(byte: u8) -> Pairing {
+        Pairing::from_seed(&[byte; 32])
+    }
+
+    #[test]
+    fn get_public_key_and_signature_require_handshake_state() {
+        let pairing = seeded_pairing(0x11);
+        let mut session = pairing.create_session();
+
+        assert!(session.get_public_key().is_err());
+        assert!(session.get_signature().is_err());
+
+        let peer = seeded_pairing(0x22);
+        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+
+        assert!(session.get_public_key().is_ok());
+        assert!(session.get_signature().is_ok());
+    }
+
+    #[test]
+    fn finish_accepts_valid_peer_signature_and_transitions_to_finished() {
+        let peer = seeded_pairing(0x22);
+        let mut session = seeded_pairing(0x11).create_session();
+        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+
+        let mut verify_msg = [0u8; 64];
+        verify_msg[..32].copy_from_slice(&session.ecdh_theirs);
+        verify_msg[32..].copy_from_slice(&session.ecdh_ours);
+        let mut encrypted_sig = peer.signing_key.sign(&verify_msg).to_bytes();
+
+        let (mut aes, _, _) = session.derive_aes().unwrap();
+        let mut dummy = [0u8; 64];
+        aes.encrypt(&mut dummy);
+        aes.encrypt(&mut encrypted_sig);
+
+        session.finish(&encrypted_sig).unwrap();
+        assert_eq!(session.status, Status::Finished);
+        assert!(session.get_signature().is_err());
+    }
+
+    #[test]
+    fn finish_rejects_tampered_peer_signature() {
+        let peer = seeded_pairing(0x22);
+        let mut session = seeded_pairing(0x11).create_session();
+        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+
+        let mut verify_msg = [0u8; 64];
+        verify_msg[..32].copy_from_slice(&session.ecdh_theirs);
+        verify_msg[32..].copy_from_slice(&session.ecdh_ours);
+        let mut encrypted_sig = peer.signing_key.sign(&verify_msg).to_bytes();
+
+        let (mut aes, _, _) = session.derive_aes().unwrap();
+        let mut dummy = [0u8; 64];
+        aes.encrypt(&mut dummy);
+        aes.encrypt(&mut encrypted_sig);
+        encrypted_sig[0] ^= 0x80;
+
+        assert!(matches!(session.finish(&encrypted_sig), Err(CryptoError::PairingVerify)));
+    }
+
+    #[test]
+    fn derive_key_rejects_too_large_length() {
+        let peer = seeded_pairing(0x22);
+        let mut session = seeded_pairing(0x11).create_session();
+        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+
+        assert!(session.derive_key(b"salt", 64).is_ok());
+        assert!(session.derive_key(b"salt", 65).is_err());
+    }
+}

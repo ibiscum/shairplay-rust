@@ -923,4 +923,54 @@ mod playfair_tests {
         );
         assert_eq!(to_hex(&b3[..16]), "d8333435113738394c3b3c3d823f4041");
     }
+
+    #[test]
+    fn setup_validates_version_and_mode() {
+        let mut fp = FairPlay::new();
+        let mut req = [0u8; 16];
+        req[4] = 0x03;
+        req[14] = 0x02;
+        assert_eq!(fp.setup(&req).unwrap(), REPLY_MESSAGE[2]);
+
+        req[4] = 0x02;
+        assert!(fp.setup(&req).is_err());
+
+        req[4] = 0x03;
+        req[14] = 0xff;
+        assert!(fp.setup(&req).is_err());
+    }
+
+    #[test]
+    fn handshake_reply_uses_header_and_tail_echo() {
+        let mut fp = FairPlay::new();
+        let mut req = [0u8; 164];
+        req[4] = 0x03;
+        req[12] = 0x01;
+        for (i, b) in req[144..164].iter_mut().enumerate() {
+            *b = (0xa0 + i) as u8;
+        }
+
+        let reply = fp.handshake(&req).unwrap();
+        assert_eq!(&reply[..12], &FP_HEADER);
+        assert_eq!(&reply[12..], &req[144..164]);
+    }
+
+    #[test]
+    fn decrypt_requires_handshake_and_setup_resets_state() {
+        let ekey = [0x42u8; 72];
+        let mut fp = FairPlay::new();
+        assert!(fp.decrypt(&ekey).is_err());
+
+        let mut req = [0x41u8; 164];
+        req[4] = 0x03;
+        req[12] = 0x01;
+        fp.handshake(&req).unwrap();
+        assert!(fp.decrypt(&ekey).is_ok());
+
+        let mut m1 = [0u8; 16];
+        m1[4] = 0x03;
+        m1[14] = 0x01;
+        fp.setup(&m1).unwrap();
+        assert!(fp.decrypt(&ekey).is_err());
+    }
 }

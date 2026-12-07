@@ -13,7 +13,6 @@ description = "Pure Rust AirPlay server library"
 keywords = ["airplay", "raop", "audio", "streaming", "apple"]
 categories = ["multimedia::audio", "network-programming"]
 readme = "README.md"
-homepage = "https://github.com/metaneutrons/shairplay-rust"
 repository = "https://github.com/metaneutrons/shairplay-rust"
 include = [
     "/src/**",
@@ -45,15 +44,15 @@ httparse = "1"
 # Crypto
 ed25519-dalek = { version = "3", features = ["rand_core"] }
 x25519-dalek = { version = "3", features = ["static_secrets"] }
-rsa = "0.9"
+rsa = { version = "0.10", features = ["pkcs1v15", "sha1", "getrandom"] }
 aes = "0.9"
 cbc = "0.2"
 ctr = "0.10"
-sha1 = "0.10"
-sha2 = "0.10"
-md-5 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
+md-5 = "0.11"
 # hmac = "0.12"
-rand = "0.8"
+rand = "0.10"
 subtle = "2" # constant-time comparison of authenticators/proofs
 
 # Encoding / parsing
@@ -63,9 +62,8 @@ plist = "1.9"
 # AirPlay 2 (optional)
 chacha20poly1305 = { version = "^0.11", optional = true }
 # Keep HKDF on the digest 0.10-compatible line used by sha2/hmac in this crate.
-hkdf = { version = "0.12", optional = true }
+hkdf = { version = "0.13", optional = true }
 num-bigint = { version = "^0.5", optional = true }
-uuid = { version = "1", features = ["v4"], optional = true }
 rubato = { version = "5", optional = true }
 symphonia = { version = "0.6", optional = true, features = ["aac"] }
 
@@ -74,7 +72,6 @@ thiserror = "2"
 
 # Logging
 tracing = "0.1"
-hex = "0.4"
 zeroize = { version = "1", features = ["zeroize_derive"] }
 dotenvy = "0.15"
 
@@ -82,7 +79,7 @@ dotenvy = "0.15"
 astro-dnssd = "0.3"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-mdns-sd = "0.21"
+mdns-sd = "0.22"
 gethostname = "1"
 
 [features]
@@ -91,7 +88,7 @@ pipewire-auth-setup-compat = []
 diagnostic-headers = []
 dangerous-raw-headers = ["diagnostic-headers"]
 resample = ["dep:rubato"]
-ap2 = ["resample", "dep:chacha20poly1305", "dep:hkdf", "dep:num-bigint", "dep:uuid", "dep:symphonia"]
+ap2 = ["resample", "dep:chacha20poly1305", "dep:hkdf", "dep:num-bigint", "dep:symphonia"]
 video = ["ap2"]
 hls = ["video"]
 
@@ -104,7 +101,8 @@ rubato = "^5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 openh264 = "0.9"
-minifb = "0.28"
+minifb = "0.29"
+hex = "0.4"
 
 [[example]]
 name = "player"

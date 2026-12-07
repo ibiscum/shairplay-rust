@@ -67,4 +67,40 @@ mod tests {
         assert_eq!(hex::encode(key), "732fb8cfca771985310cbfbf976e7487");
         assert_eq!(hex::encode(iv), "28a0ca55a13f0c21252d8727227b9fc1");
     }
+
+    #[test]
+    fn derive_stream_key_iv_is_deterministic() {
+        let seed = *b"0123456789abcdef";
+        let a = derive_stream_key_iv(&seed, 42);
+        let b = derive_stream_key_iv(&seed, 42);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn derive_stream_key_iv_changes_with_stream_id() {
+        let seed = *b"0123456789abcdef";
+        let (key_a, iv_a) = derive_stream_key_iv(&seed, 42);
+        let (key_b, iv_b) = derive_stream_key_iv(&seed, 43);
+        assert_ne!(key_a, key_b);
+        assert_ne!(iv_a, iv_b);
+    }
+
+    #[test]
+    fn derive_stream_key_iv_changes_with_seed() {
+        let seed_a = *b"0123456789abcdef";
+        let mut seed_b = seed_a;
+        seed_b[0] ^= 0x01;
+
+        let (key_a, iv_a) = derive_stream_key_iv(&seed_a, 42);
+        let (key_b, iv_b) = derive_stream_key_iv(&seed_b, 42);
+        assert_ne!(key_a, key_b);
+        assert_ne!(iv_a, iv_b);
+    }
+
+    #[test]
+    fn stream_key_and_iv_use_distinct_labels() {
+        let seed = *b"0123456789abcdef";
+        let (key, iv) = derive_stream_key_iv(&seed, 42);
+        assert_ne!(key, iv);
+    }
 }

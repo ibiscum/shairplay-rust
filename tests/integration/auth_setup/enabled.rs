@@ -73,7 +73,7 @@ fn opt_in_does_not_change_ap1_discovery() {
 #[cfg(feature = "ap2")]
 #[test]
 fn enabling_in_ap2_mode_is_rejected_without_changing_defaults() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .pipewire_auth_setup_compat(true)
         .build(empty_handler());
     assert!(matches!(
@@ -84,7 +84,7 @@ fn enabling_in_ap2_mode_is_rejected_without_changing_defaults() {
             )
         ))
     ));
-    let disabled = RaopServer::builder()
+    let disabled = test_builder()
         .pipewire_auth_setup_compat(false)
         .build(empty_handler())
         .unwrap();

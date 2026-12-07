@@ -1257,7 +1257,7 @@ mod tests {
     use super::*;
     use crate::crypto::fairplay::FairPlay;
     use crate::crypto::pairing::Pairing;
-    use crate::crypto::rsa::RsaKey;
+    use crate::crypto::rsa::test_rsa_key_arc;
     use crate::proto::http::{HttpRequest, HttpResponse};
     use crate::raop::connection::RaopShared;
     use crate::raop::hls::HlsState;
@@ -1303,7 +1303,7 @@ mod tests {
 
     fn test_connection_with_handler(handler: Arc<dyn AudioHandler>) -> RaopConnection {
         let shared = Arc::new(RaopShared {
-            rsakey: Arc::new(RsaKey::from_env(None).unwrap()),
+            rsakey: test_rsa_key_arc(),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr: vec![0x10, 0x20, 0x30, 0x40, 0x50, 0x60],
             password: String::new(),

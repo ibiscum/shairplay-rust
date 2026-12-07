@@ -21,6 +21,31 @@ fn encrypt_reference_ctr(key: &[u8; 16], nonce: &[u8; 16], data: &mut [u8]) {
     cipher.apply_keystream(data);
 }
 
+#[cfg(feature = "ap2")]
+fn test_rsa_key_path() -> &'static std::path::Path {
+    use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
+    use rsa::PrivateKey;
+    use std::sync::OnceLock;
+
+    static TEST_RSA_KEY_PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
+    TEST_RSA_KEY_PATH.get_or_init(|| {
+        let pem = {
+            let mut rng = rand::rng();
+            PrivateKey::new(&mut rng, 2048)
+                .expect("test RSA key generation")
+                .to_pkcs1_pem(LineEnding::LF)
+                .expect("encode test RSA key to PKCS#1 PEM")
+                .to_string()
+        };
+        let path = std::env::temp_dir().join(format!(
+            "shairplay-unit-test-rsa-{}.pem",
+            std::process::id()
+        ));
+        std::fs::write(&path, pem).expect("write test RSA key file");
+        path
+    })
+}
+
 // ============================================================
 // Base64 — vectors from C base64_encode/base64_decode
 // ============================================================
@@ -530,6 +555,8 @@ fn service_info_with_password() {
 
 #[cfg(all(test, feature = "ap2"))]
 mod ap2_tests {
+    use super::test_rsa_key_path;
+
     // --- C-verified: per-packet audio decryption ---
     // Generated from libsodium crypto_aead_chacha20poly1305_ietf_encrypt
     // with shk=0x42*32, AAD=timestamp+ssrc, nonce from packet trail
@@ -680,6 +707,7 @@ mod ap2_tests {
         let hw = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06];
         let handler = Arc::new(DummyHandler);
         let server = RaopServer::builder()
+            .rsa_key_path(test_rsa_key_path())
             .name("Test Speaker")
             .hwaddr(hw)
             .build(handler)
@@ -855,6 +883,7 @@ fn server_build_generates_and_persists_random_identity() {
 
     let store = Arc::new(CapturingStore(std::sync::Mutex::new(None)));
     let _server = RaopServer::builder()
+        .rsa_key_path(test_rsa_key_path())
         .name("Test")
         .pairing_store(store.clone())
         .build(Arc::new(NoopHandler))

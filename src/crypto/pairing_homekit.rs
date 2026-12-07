@@ -68,8 +68,7 @@ impl SrpServer {
         let g = BigUint::from(G_3072);
 
         // Generate random salt (16 bytes)
-        let mut salt_bytes = [0u8; 16];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut salt_bytes);
+        let salt_bytes = rand::random::<[u8; 16]>();
         let salt = BigUint::from_bytes_be(&salt_bytes);
 
         // x = H(salt || H("Pair-Setup:pin"))
@@ -82,8 +81,7 @@ impl SrpServer {
         let k = h_nn_pad(&n, &g, N_3072_LEN);
 
         // b = random 256-bit
-        let mut b_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut b_bytes);
+        let b_bytes = rand::random::<[u8; 32]>();
         let b = BigUint::from_bytes_be(&b_bytes);
 
         // B = (k*v + g^b) mod N
@@ -371,9 +369,7 @@ pub fn identity_keypair(seed: &[u8; 32]) -> (SigningKey, VerifyingKey) {
 
 /// Generate a fresh random 32-byte Ed25519 identity seed from the OS CSPRNG.
 pub fn generate_identity_seed() -> [u8; 32] {
-    let mut seed = [0u8; 32];
-    rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut seed);
-    seed
+    rand::random::<[u8; 32]>()
 }
 
 /// **INSECURE** — deterministic Ed25519 keypair derived from the public `device_id`
@@ -596,8 +592,7 @@ impl PairVerifyServer {
         let (sk, _) = identity_keypair(identity_seed);
 
         // Generate ephemeral Curve25519 keypair
-        let mut eph_sk_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut eph_sk_bytes);
+        let eph_sk_bytes = rand::random::<[u8; 32]>();
         let static_secret = x25519_dalek::StaticSecret::from(eph_sk_bytes);
         let eph_pk = x25519_dalek::PublicKey::from(&static_secret);
 
@@ -804,8 +799,7 @@ mod tests {
         let n = BigUint::parse_bytes(N_3072_HEX.as_bytes(), 16).unwrap();
         let g = BigUint::from(G_3072);
 
-        let mut a_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut a_bytes);
+        let a_bytes = rand::random::<[u8; 32]>();
         let a = BigUint::from_bytes_be(&a_bytes);
         let big_a = g.modpow(&a, &n);
 
@@ -858,6 +852,62 @@ mod tests {
         m1.add(TlvType::Method as u8, &[PAIRING_METHOD_PAIR_SETUP]);
         m1.add(TlvType::Flags as u8, &[PAIRING_FLAGS_TRANSIENT]);
         assert!(server.process_m1(&m1.encode()).is_err());
+    }
+
+    #[test]
+    fn build_m4_returns_auth_error_when_not_verified() {
+        let server = SrpServer::new(None).unwrap();
+        let m4 = TlvValues::decode(&server.build_m4().unwrap()).unwrap();
+
+        assert_eq!(m4.get_type(TlvType::State), Some(&[4u8][..]));
+        assert_eq!(m4.get_type(TlvType::Error), Some(&[TLV_ERROR_AUTHENTICATION][..]));
+        assert!(m4.get_type(TlvType::Proof).is_none());
+    }
+
+    #[test]
+    fn process_m3_with_bad_proof_returns_false_and_m4_auth_error() {
+        let mut server = SrpServer::new(None).unwrap();
+
+        let mut m1 = TlvValues::new();
+        m1.add(TlvType::State as u8, &[1]);
+        m1.add(TlvType::Method as u8, &[PAIRING_METHOD_PAIR_SETUP]);
+        m1.add(TlvType::Flags as u8, &[PAIRING_FLAGS_TRANSIENT]);
+        server.process_m1(&m1.encode()).unwrap();
+
+        let m2_data = server.build_m2();
+        let m2 = TlvValues::decode(&m2_data).unwrap();
+        let salt = m2.get_type(TlvType::Salt).unwrap();
+        let pk_b = m2.get_type(TlvType::PublicKey).unwrap();
+
+        let n = BigUint::parse_bytes(N_3072_HEX.as_bytes(), 16).unwrap();
+        let g = BigUint::from(G_3072);
+        let a_bytes = rand::random::<[u8; 32]>();
+        let a = BigUint::from_bytes_be(&a_bytes);
+        let big_a = g.modpow(&a, &n);
+        let salt_bn = BigUint::from_bytes_be(salt);
+        let big_b = BigUint::from_bytes_be(pk_b);
+        let k = h_nn_pad(&n, &g, N_3072_LEN);
+        let u = h_nn_pad(&big_a, &big_b, N_3072_LEN);
+        let x = calculate_x(&salt_bn, USERNAME, TRANSIENT_PIN.as_bytes());
+        let gx = g.modpow(&x, &n);
+        let kgx = (&k * &gx) % &n;
+        let base = (&big_b + &n - &kgx) % &n;
+        let big_s = base.modpow(&(&a + &u * &x), &n);
+        let session_key = sha512(&to_bytes_be(&big_s));
+        let mut client_m = calculate_m(&n, &g, USERNAME, &salt_bn, &big_a, &big_b, &session_key);
+        client_m[0] ^= 0x80; // tamper proof
+
+        let mut m3 = TlvValues::new();
+        m3.add(TlvType::State as u8, &[3]);
+        m3.add(TlvType::PublicKey as u8, &to_bytes_be(&big_a));
+        m3.add(TlvType::Proof as u8, &client_m);
+
+        assert!(!server.process_m3(&m3.encode()).unwrap());
+        assert!(server.shared_secret().is_none());
+
+        let m4 = TlvValues::decode(&server.build_m4().unwrap()).unwrap();
+        assert_eq!(m4.get_type(TlvType::Error), Some(&[TLV_ERROR_AUTHENTICATION][..]));
+        assert!(m4.get_type(TlvType::Proof).is_none());
     }
 
     /// C-verified: HKDF-SHA512 with known IKM (0x00..0x3f), salt, info.
@@ -922,8 +972,7 @@ mod tests {
         // Mock client SRP
         let n = BigUint::parse_bytes(N_3072_HEX.as_bytes(), 16).unwrap();
         let g = BigUint::from(G_3072);
-        let mut a_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut a_bytes);
+        let a_bytes = rand::random::<[u8; 32]>();
         let a = BigUint::from_bytes_be(&a_bytes);
         let big_a = g.modpow(&a, &n);
         let salt_bn = BigUint::from_bytes_be(salt);
@@ -1035,8 +1084,7 @@ mod tests {
         let mut server = PairVerifyServer::new(device_id, &[0x42u8; 32]);
 
         // Client generates ephemeral key
-        let mut client_eph_sk_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut client_eph_sk_bytes);
+        let client_eph_sk_bytes = rand::random::<[u8; 32]>();
         let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
         let client_eph_pk = x25519_dalek::PublicKey::from(&client_secret);
 
@@ -1103,8 +1151,7 @@ mod tests {
     fn pair_verify_rejects_unknown_persistent_client() {
         let mut server = PairVerifyServer::new("VerifyDev01", &[0x42u8; 32]);
 
-        let mut client_eph_sk_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut client_eph_sk_bytes);
+        let client_eph_sk_bytes = rand::random::<[u8; 32]>();
         let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
         let client_eph_pk = x25519_dalek::PublicKey::from(&client_secret);
 
@@ -1143,5 +1190,61 @@ mod tests {
 
         assert!(matches!(result, Err(CryptoError::PairingVerify)));
         assert!(server.shared_secret().is_none());
+    }
+
+    #[test]
+    fn pair_verify_requires_m1_before_m3() {
+        let mut server = PairVerifyServer::new("VerifyDev01", &[0x42u8; 32]);
+        let mut m3 = TlvValues::new();
+        m3.add(TlvType::State as u8, &[3]);
+        m3.add(TlvType::EncryptedData as u8, &[0u8; 16]);
+
+        let result = server.process_m3_build_m4(&m3.encode(), None);
+        assert!(matches!(result, Err(CryptoError::PairingHandshake(_))));
+        assert!(server.shared_secret().is_none());
+    }
+
+    #[test]
+    fn pair_verify_can_complete_without_lookup() {
+        let mut server = PairVerifyServer::new("VerifyDev01", &[0x42u8; 32]);
+
+        let client_eph_sk_bytes = rand::random::<[u8; 32]>();
+        let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
+        let client_eph_pk = x25519_dalek::PublicKey::from(&client_secret);
+
+        let mut m1 = TlvValues::new();
+        m1.add(TlvType::State as u8, &[1]);
+        m1.add(TlvType::PublicKey as u8, client_eph_pk.as_bytes());
+
+        let m2_data = server.process_m1_build_m2(&m1.encode()).unwrap();
+        let m2 = TlvValues::decode(&m2_data).unwrap();
+        let server_eph_pk_bytes = m2.get_type(TlvType::PublicKey).unwrap();
+        let server_pub =
+            x25519_dalek::PublicKey::from(<[u8; 32]>::try_from(server_eph_pk_bytes).unwrap());
+        let client_shared = client_secret.diffie_hellman(&server_pub);
+
+        let mut inner = TlvValues::new();
+        inner.add(TlvType::Identifier as u8, b"TransientClient");
+        inner.add(TlvType::Signature as u8, &[0u8; 64]);
+
+        let mut derived_key = [0u8; 32];
+        hkdf_derive(
+            client_shared.as_bytes(),
+            "Pair-Verify-Encrypt-Salt",
+            "Pair-Verify-Encrypt-Info",
+            &mut derived_key,
+        )
+        .unwrap();
+        let encrypted =
+            encrypt_chacha(&derived_key, &make_nonce(b"PV-Msg03"), &inner.encode()).unwrap();
+
+        let mut m3 = TlvValues::new();
+        m3.add(TlvType::State as u8, &[3]);
+        m3.add(TlvType::EncryptedData as u8, &encrypted);
+
+        let m4_data = server.process_m3_build_m4(&m3.encode(), None).unwrap();
+        let m4 = TlvValues::decode(&m4_data).unwrap();
+        assert_eq!(m4.get_type(TlvType::State), Some(&[4u8][..]));
+        assert!(server.shared_secret().is_some());
     }
 }

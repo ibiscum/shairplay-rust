@@ -5258,3 +5258,57 @@ pub(crate) const MD5_SHIFT: [u32; 64] = [
     4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15,
     21,
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mode_tables_stay_in_lockstep() {
+        assert_eq!(MESSAGE_KEY.len(), MESSAGE_IV.len());
+        assert_eq!(MESSAGE_KEY.len(), 4);
+    }
+
+    #[test]
+    fn md5_shift_schedule_matches_round_pattern() {
+        for chunk in MD5_SHIFT[..16].chunks_exact(4) {
+            assert_eq!(chunk, [7, 12, 17, 22]);
+        }
+        for chunk in MD5_SHIFT[16..32].chunks_exact(4) {
+            assert_eq!(chunk, [5, 9, 14, 20]);
+        }
+        for chunk in MD5_SHIFT[32..48].chunks_exact(4) {
+            assert_eq!(chunk, [4, 11, 16, 23]);
+        }
+        for chunk in MD5_SHIFT[48..64].chunks_exact(4) {
+            assert_eq!(chunk, [6, 10, 15, 21]);
+        }
+    }
+
+    #[test]
+    fn index_mangle_tracks_aes_rcon_progression() {
+        assert_eq!(INDEX_MANGLE[0], 0x01);
+        for i in 1..INDEX_MANGLE.len() {
+            let prev = INDEX_MANGLE[i - 1];
+            let expected = if prev & 0x80 == 0 { prev << 1 } else { (prev << 1) ^ 0x1b };
+            assert_eq!(INDEX_MANGLE[i], expected);
+        }
+    }
+
+    #[test]
+    fn table_shapes_match_fairplay_indexing_contract() {
+        assert_eq!(TABLE_S9.len(), 4 * TABLE_S5.len());
+        for block in 0..4 {
+            let start = block * 0x100;
+            let end = start + 0x100;
+            assert!(TABLE_S9[start..end].iter().any(|&v| v != 0));
+        }
+    }
+
+    #[test]
+    fn key_material_and_iv_are_stable_sized_inputs() {
+        assert_eq!(SAP_IV.len(), 26);
+        assert_eq!(SAP_KEY_MATERIAL.len(), 16);
+        assert_eq!(&SAP_IV[0..4], &SAP_IV[16..20]);
+    }
+}

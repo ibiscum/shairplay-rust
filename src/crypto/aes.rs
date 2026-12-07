@@ -117,4 +117,63 @@ mod tests {
 
         assert_eq!(ctr_data, expected);
     }
+
+    #[test]
+    fn aes_ctr_chunked_and_one_shot_match() {
+        let (key, nonce) = random_key_nonce();
+        let plain: Vec<u8> = (0u8..=96).collect();
+
+        let mut one_shot = plain.clone();
+        AesCtr::new(&key, &nonce).encrypt(&mut one_shot);
+
+        let mut chunked = plain.clone();
+        let mut ctr = AesCtr::new(&key, &nonce);
+        ctr.encrypt(&mut chunked[..3]);
+        ctr.encrypt(&mut chunked[3..17]);
+        ctr.encrypt(&mut chunked[17..64]);
+        ctr.encrypt(&mut chunked[64..]);
+
+        assert_eq!(chunked, one_shot);
+    }
+
+    #[test]
+    fn aes_ctr_roundtrip_recovers_plaintext() {
+        let (key, nonce) = random_key_nonce();
+        let original: Vec<u8> = (0..97).map(|i| (i * 13 + 7) as u8).collect();
+
+        let mut encrypted = original.clone();
+        AesCtr::new(&key, &nonce).encrypt(&mut encrypted);
+        assert_ne!(encrypted, original, "random plaintext should not remain unchanged");
+
+        AesCtr::new(&key, &nonce).encrypt(&mut encrypted);
+        assert_eq!(encrypted, original);
+    }
+
+    #[test]
+    fn aes_ctr_full_counter_wrap_matches_manual_keystream() {
+        let key = rand::random::<[u8; 16]>();
+        let mut counter = [0xFFu8; 16];
+
+        let mut ctr_data = [0u8; 48];
+        AesCtr::new(&key, &counter).encrypt(&mut ctr_data);
+
+        let cipher = Aes128::new((&key).into());
+        let mut expected = [0u8; 48];
+
+        let mut c0 = Array::from(counter);
+        cipher.encrypt_block(&mut c0);
+        expected[..16].copy_from_slice(&c0);
+
+        inc_counter_be(&mut counter); // wraps to 0
+        let mut c1 = Array::from(counter);
+        cipher.encrypt_block(&mut c1);
+        expected[16..32].copy_from_slice(&c1);
+
+        inc_counter_be(&mut counter); // now 1
+        let mut c2 = Array::from(counter);
+        cipher.encrypt_block(&mut c2);
+        expected[32..48].copy_from_slice(&c2);
+
+        assert_eq!(ctr_data, expected);
+    }
 }

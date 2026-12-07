@@ -210,6 +210,17 @@ mod tests {
     }
 
     #[test]
+    fn typed_getter_matches_raw_getter() {
+        let mut tlv = TlvValues::new();
+        tlv.add(TlvType::State as u8, &[3]);
+        tlv.add(TlvType::Method as u8, &[1]);
+
+        assert_eq!(tlv.get(TlvType::State as u8), tlv.get_type(TlvType::State));
+        assert_eq!(tlv.get(TlvType::Method as u8), tlv.get_type(TlvType::Method));
+        assert_eq!(tlv.get_type(TlvType::Signature), None);
+    }
+
+    #[test]
     fn decode_same_tag_255_boundary_merges_adjacent_chunks() {
         // Explicitly pin current decode semantics: if a tag's previous value
         // length is exactly 255 bytes, an adjacent same-tag field is
@@ -239,6 +250,26 @@ mod tests {
         let decoded = TlvValues::decode(&encoded).unwrap();
         let vals = decoded.get_all(3);
         assert_eq!(vals, vec![&[0x11, 0x22][..], &[0x33][..]]);
+    }
+
+    #[test]
+    fn decode_255_boundary_merge_does_not_cross_other_tags() {
+        let mut encoded = vec![3, 255];
+        encoded.extend_from_slice(&vec![0xAA; 255]);
+        encoded.extend_from_slice(&[6, 1, 0x01]);
+        encoded.extend_from_slice(&[3, 1, 0xBB]);
+
+        let decoded = TlvValues::decode(&encoded).unwrap();
+        assert_eq!(decoded.get_all(3), vec![&vec![0xAA; 255][..], &[0xBB][..]]);
+        assert_eq!(decoded.get(6), Some(&[0x01][..]));
+    }
+
+    #[test]
+    fn decode_empty_value_does_not_enable_continuation_merge() {
+        let encoded = [3, 0, 3, 1, 0xAB];
+
+        let decoded = TlvValues::decode(&encoded).unwrap();
+        assert_eq!(decoded.get_all(3), vec![&[][..], &[0xAB][..]]);
     }
 
     // --- C-verified test vectors (generated from pair-tlv.c) ---
@@ -285,7 +316,7 @@ mod tests {
         let spk: Vec<u8> = (0u16..384).map(|i| ((i * 7) & 0xff) as u8).collect();
         tlv.add(3, &spk);
         let encoded = tlv.encode();
-        assert_eq!(encoded.len(), 409); // 3 + 18 + (2+255)+(2+129) + (2+255) = 3+18+257+131 = 409
+        assert_eq!(encoded.len(), 409); // 3 + 18 + (2+255) + (2+129) = 409
         let decoded = TlvValues::decode(&encoded).unwrap();
         assert_eq!(decoded.get(6), Some(&[2u8][..]));
         assert_eq!(decoded.get(2).unwrap(), &salt[..]);

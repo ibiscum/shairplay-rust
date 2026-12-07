@@ -204,7 +204,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use crate::crypto::pairing::Pairing;
-    use crate::crypto::rsa::RsaKey;
+    use crate::crypto::rsa::test_rsa_key_arc;
     use crate::proto::http::{HttpRequest, HttpResponse};
     use crate::raop::connection::RaopShared;
     use crate::raop::hls::{HlsHandler, HlsSession, HlsState};
@@ -292,7 +292,7 @@ mod tests {
     fn test_connection(hls_handler: Option<Arc<dyn HlsHandler>>) -> RaopConnection {
         let hwaddr = vec![0x10, 0x20, 0x30, 0x40, 0x50, 0x60];
         let shared = Arc::new(RaopShared {
-            rsakey: Arc::new(RsaKey::from_env(None).unwrap()),
+            rsakey: test_rsa_key_arc(),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr,
             password: String::new(),

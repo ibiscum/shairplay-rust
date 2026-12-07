@@ -658,6 +658,10 @@ mod tests {
         // XOR-composed helper semantics differ from a normal rotate.
         assert_eq!(weird_rol32(0x12, 1), 0x24);
         assert_eq!(weird_rol32(0x80, 7), 0x4000 ^ 0x40);
+
+        // Counts are masked to 3 bits for 8-bit helpers.
+        assert_eq!(weird_ror8(0x5A, 1), weird_ror8(0x5A, 9));
+        assert_eq!(weird_rol8(0x5A, 3), weird_rol8(0x5A, 11));
     }
 
     /// Run garble with deterministic input (same seed pattern as C test harness)
@@ -808,5 +812,45 @@ mod tests {
             0x82, 0x95, 0xc4, 0xbb, 0xce, 0xe1,
         ];
         run_garble_test(255, &B0, &B1, &B2, &B3);
+    }
+
+    #[test]
+    fn garble_is_deterministic_and_does_not_mutate_input_key_material() {
+        let mut b0_a = [0u8; 20];
+        let mut b1_a = [0u8; 210];
+        let mut b2_a = [0u8; 35];
+        let mut b3_a = [0u8; 132];
+        let mut b4 = [0u8; 21];
+
+        for (i, slot) in b0_a.iter_mut().enumerate() {
+            *slot = ((i as u32 * 17 + 3) & 0xff) as u8;
+        }
+        for (i, slot) in b1_a.iter_mut().enumerate() {
+            *slot = ((i as u32 * 29 + 7) & 0xff) as u8;
+        }
+        for (i, slot) in b2_a.iter_mut().enumerate() {
+            *slot = ((i as u32 * 31 + 11) & 0xff) as u8;
+        }
+        for (i, slot) in b3_a.iter_mut().enumerate() {
+            *slot = ((i as u32 * 37 + 13) & 0xff) as u8;
+        }
+        for (i, slot) in b4.iter_mut().enumerate() {
+            *slot = ((i as u32 * 41 + 5) & 0xff) as u8;
+        }
+
+        let mut b0_b = b0_a;
+        let mut b1_b = b1_a;
+        let mut b2_b = b2_a;
+        let mut b3_b = b3_a;
+        let b4_before = b4;
+
+        garble(&mut b0_a, &mut b1_a, &mut b2_a, &mut b3_a, &b4);
+        garble(&mut b0_b, &mut b1_b, &mut b2_b, &mut b3_b, &b4);
+
+        assert_eq!(b0_a, b0_b);
+        assert_eq!(b1_a, b1_b);
+        assert_eq!(b2_a, b2_b);
+        assert_eq!(b3_a, b3_b);
+        assert_eq!(b4, b4_before, "input key material buffer4 must not be mutated");
     }
 }

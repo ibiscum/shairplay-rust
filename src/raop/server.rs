@@ -23,10 +23,7 @@ fn load_rsakey(path_override: Option<&Path>) -> Result<Arc<RsaKey>, ShairplayErr
 }
 
 fn random_hwaddr() -> Vec<u8> {
-    use rand::RngCore;
-
-    let mut hwaddr = [0u8; super::MAX_HWADDR_LEN];
-    rand::thread_rng().fill_bytes(&mut hwaddr);
+    let mut hwaddr: [u8; super::MAX_HWADDR_LEN] = rand::random();
     // Locally administered, unicast MAC address.
     hwaddr[0] = (hwaddr[0] | 0x02) & !0x01;
     hwaddr.to_vec()

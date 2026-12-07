@@ -211,7 +211,6 @@ impl EncryptedChannel {
 mod tests {
     use super::*;
 
-
     fn encrypt_expected_frame(key: [u8; 32], counter: u64, plain: &[u8]) -> Vec<u8> {
         let cipher = ChaCha20Poly1305::new((&key).into());
         let mut nonce = [0u8; 12];
@@ -418,5 +417,73 @@ mod tests {
         let ct = enc.encrypt(&plain).unwrap();
         let expected = encrypt_expected_frames(key, 1, &plain);
         assert_eq!(ct, expected);
+    }
+
+    #[test]
+    fn framing_uses_max_block_len_boundaries() {
+        let key = deterministic_key("09");
+        let mut enc = CipherContext::new(key);
+
+        let plain = vec![0xA5; MAX_BLOCK_LEN * 2 + 1];
+        let ct = enc.encrypt(&plain).unwrap();
+        assert_eq!(enc.counter, 3);
+
+        let mut pos = 0usize;
+        let mut sizes = Vec::new();
+        while pos + 2 <= ct.len() {
+            let block_len = u16::from_le_bytes([ct[pos], ct[pos + 1]]) as usize;
+            sizes.push(block_len);
+            pos += 2 + block_len + TAG_LEN;
+        }
+        assert_eq!(sizes, vec![MAX_BLOCK_LEN, MAX_BLOCK_LEN, 1]);
+        assert_eq!(pos, ct.len());
+    }
+
+    #[test]
+    fn decrypt_consumes_complete_blocks_and_leaves_incomplete_tail() {
+        let key = deterministic_key("0a");
+        let mut enc = CipherContext::new(key);
+        let mut dec = CipherContext::new(key);
+
+        let block1 = b"first block";
+        let block2 = b"second block, incomplete in input";
+        let mut both = Vec::new();
+        both.extend_from_slice(&enc.encrypt(block1).unwrap());
+        let second = enc.encrypt(block2).unwrap();
+        both.extend_from_slice(&second);
+
+        // Keep only a partial tail of block 2.
+        let cut = both.len() - 3;
+        let input = &both[..cut];
+
+        let (pt, consumed) = dec.decrypt(input).unwrap();
+        assert_eq!(pt, block1);
+        assert_eq!(consumed, input.len() - (second.len() - 3));
+        assert_eq!(dec.counter, 1);
+    }
+
+    #[test]
+    fn decrypt_rejects_tampered_length_aad() {
+        let key = deterministic_key("0b");
+        let mut enc = CipherContext::new(key);
+        let mut dec = CipherContext::new(key);
+
+        let mut frame = enc.encrypt(b"authenticated").unwrap();
+        // Mutate framed length byte without changing ciphertext/tag.
+        frame[0] ^= 0x01;
+        assert!(matches!(
+            dec.decrypt(&frame),
+            Err(CryptoError::Transport(msg)) if msg.contains("decrypt failed")
+        ));
+    }
+
+    #[test]
+    fn stream_shared_key_requires_exact_len() {
+        assert!(StreamSharedKey::from_slice(&[0u8; 31]).is_none());
+        assert!(StreamSharedKey::from_slice(&[0u8; 33]).is_none());
+
+        let bytes = [0x5Au8; 32];
+        let shk = StreamSharedKey::from_slice(&bytes).expect("exact 32-byte key should parse");
+        assert_eq!(shk.as_array(), &bytes);
     }
 }

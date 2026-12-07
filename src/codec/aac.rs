@@ -176,37 +176,36 @@ impl AacDecoder {
             AudioCodecParameters, AudioDecoderOptions, well_known::CODEC_ID_AAC,
         };
 
-        let mut params = AudioCodecParameters::new();
-        params.for_codec(CODEC_ID_AAC).with_sample_rate(sample_rate);
-
-        let ch = match channels {
-            1 => Channels::Positioned(Position::FRONT_CENTER),
-            2 => Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT),
-            6 => Channels::Positioned(
-                Position::FRONT_LEFT
-                    | Position::FRONT_RIGHT
-                    | Position::FRONT_CENTER
-                    | Position::REAR_LEFT
-                    | Position::REAR_RIGHT
-                    | Position::LFE1,
+        let (ch, adts_channel_config) = match channels {
+            1 => (Channels::Positioned(Position::FRONT_CENTER), 1),
+            2 => (
+                Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT),
+                2,
             ),
-            8 => Channels::Positioned(
-                Position::FRONT_LEFT
-                    | Position::FRONT_RIGHT
-                    | Position::FRONT_CENTER
-                    | Position::SIDE_LEFT
-                    | Position::SIDE_RIGHT
-                    | Position::REAR_LEFT
-                    | Position::REAR_RIGHT
-                    | Position::LFE1,
+            6 => (
+                Channels::Positioned(
+                    Position::FRONT_LEFT
+                        | Position::FRONT_RIGHT
+                        | Position::FRONT_CENTER
+                        | Position::REAR_LEFT
+                        | Position::REAR_RIGHT
+                        | Position::LFE1,
+                ),
+                6,
             ),
-            _ => Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT),
-        };
-        params.with_channels(ch);
-
-        let adts_channel_config = match channels {
-            1..=7 => channels,
-            8 => 7, // ADTS channel config 7 corresponds to 7.1.
+            8 => (
+                Channels::Positioned(
+                    Position::FRONT_LEFT
+                        | Position::FRONT_RIGHT
+                        | Position::FRONT_CENTER
+                        | Position::SIDE_LEFT
+                        | Position::SIDE_RIGHT
+                        | Position::REAR_LEFT
+                        | Position::REAR_RIGHT
+                        | Position::LFE1,
+                ),
+                7, // ADTS channel config 7 corresponds to 7.1.
+            ),
             _ => {
                 return Err(format!(
                     "Unsupported AAC channel count for ADTS framing: {}",
@@ -214,6 +213,10 @@ impl AacDecoder {
                 ));
             }
         };
+
+        let mut params = AudioCodecParameters::new();
+        params.for_codec(CODEC_ID_AAC).with_sample_rate(sample_rate);
+        params.with_channels(ch);
 
         let decoder = symphonia::default::get_codecs()
             .make_audio_decoder(&params, &AudioDecoderOptions::default())
@@ -307,6 +310,53 @@ mod tests {
     fn adts_rejects_oversized_frame() {
         let err = adts_header(8192, 44100, 2).expect_err("oversized frame should fail");
         assert!(err.contains("exceeds 13-bit limit"));
+    }
+
+    #[test]
+    fn adts_rejects_too_small_frame() {
+        let err = adts_header(6, 44100, 2).expect_err("frame length must include ADTS header");
+        assert!(err.contains("must include 7-byte header"));
+    }
+
+    #[test]
+    fn adts_accepts_boundary_frame_lengths() {
+        let min = adts_header(7, 44100, 2).expect("minimum valid ADTS frame should be accepted");
+        assert_eq!(min[3] & 0x03, 0);
+        assert_eq!(min[4], 0);
+        assert_eq!(min[5] >> 5, 7);
+
+        let max =
+            adts_header(8191, 44100, 2).expect("maximum 13-bit ADTS frame should be accepted");
+        assert_eq!(max[3] & 0x03, 0b11);
+        assert_eq!(max[4], 0xFF);
+        assert_eq!(max[5] >> 5, 0b111);
+    }
+
+    #[test]
+    fn decoder_new_rejects_unsupported_channel_counts() {
+        for channels in [0u8, 3, 4, 5, 7, 9] {
+            match AacDecoder::new(48_000, channels) {
+                Ok(_) => panic!("unsupported channel count {channels} unexpectedly succeeded"),
+                Err(err) => assert!(
+                    err.contains("Unsupported AAC channel count"),
+                    "unexpected error for channels={channels}: {err}"
+                ),
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_new_accepts_71_channel_layout_as_supported_input() {
+        match AacDecoder::new(48_000, 8) {
+            Ok(decoder) => {
+                assert_eq!(decoder.adts_channel_config, 7);
+                assert_eq!(decoder.sample_rate, 48_000);
+            }
+            Err(err) => assert!(
+                !err.contains("Unsupported AAC channel count"),
+                "7.1 channels should pass channel validation: {err}"
+            ),
+        }
     }
 }
 

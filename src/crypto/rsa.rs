@@ -6,7 +6,7 @@ use rsa::pkcs1v15::SigningKey;
 use rsa::signature::SignatureEncoding;
 use rsa::signature::hazmat::PrehashSigner;
 use rsa::traits::PublicKeyParts;
-use rsa::{Oaep, RsaPrivateKey};
+use rsa::{Oaep, PrivateKey};
 use std::path::Path;
 
 use base64::Engine as _;
@@ -29,14 +29,14 @@ pub(crate) const RSA_KEY_PATH_ENV: &str = "SHAIRPLAY_RSA_KEY_PATH";
 
 /// RSA key for RAOP authentication. Equivalent to rsakey_t.
 pub(crate) struct RsaKey {
-    key: RsaPrivateKey,
+    key: PrivateKey,
 }
 
 impl RsaKey {
     /// Load an RSA private key from a PEM string. Equivalent to rsakey_init_pem.
     pub(crate) fn from_pem(pem: &str) -> Result<Self, CryptoError> {
-        let key = RsaPrivateKey::from_pkcs1_pem(pem)
-            .or_else(|_| RsaPrivateKey::from_pkcs8_pem(pem))
+        let key = PrivateKey::from_pkcs1_pem(pem)
+            .or_else(|_| PrivateKey::from_pkcs8_pem(pem))
             .map_err(|e| CryptoError::RsaKey(e.to_string()))?;
         Ok(Self { key })
     }
@@ -123,7 +123,7 @@ impl RsaKey {
     pub(crate) fn decrypt(&self, b64_input: &str) -> Result<Vec<u8>, CryptoError> {
         let ciphertext = B64.decode(b64_input).map_err(|_| CryptoError::RsaDecrypt)?;
 
-        let key_len = self.key.n().bits() / 8;
+        let key_len = self.key.size();
         // Reject ciphertext larger than the modulus: it cannot be a valid RSA
         // block, and copying it into the modulus-sized buffer below would panic.
         if ciphertext.len() > key_len {
@@ -134,7 +134,7 @@ impl RsaKey {
         let offset = key_len.saturating_sub(ciphertext.len());
         padded[offset..offset + ciphertext.len()].copy_from_slice(&ciphertext);
 
-        let padding = Oaep::new::<sha1::Sha1>();
+        let padding = Oaep::<sha1::Sha1>::new();
         self.key
             .decrypt(padding, &padded)
             .map_err(|_| CryptoError::RsaDecrypt)
@@ -148,11 +148,24 @@ impl RsaKey {
 }
 
 #[cfg(test)]
+pub(crate) fn test_rsa_key_arc() -> std::sync::Arc<RsaKey> {
+    use std::sync::{Arc, OnceLock};
+
+    static TEST_KEY: OnceLock<Arc<RsaKey>> = OnceLock::new();
+    TEST_KEY
+        .get_or_init(|| {
+            let mut rng = rand::rng();
+            let key = PrivateKey::new(&mut rng, 2048).expect("test RSA key generation");
+            Arc::new(RsaKey { key })
+        })
+        .clone()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
-    use rsa::rand_core::OsRng;
-    use rsa::RsaPublicKey;
+    use rsa::PublicKey;
     use std::fs;
     use std::path::PathBuf;
     use std::process::Command;
@@ -167,7 +180,8 @@ mod tests {
     }
 
     fn generate_test_pem() -> String {
-        let key = RsaPrivateKey::new(&mut OsRng, 2048).expect("test RSA key generation");
+        let mut rng = rand::rng();
+        let key = PrivateKey::new(&mut rng, 2048).expect("test RSA key generation");
         key.to_pkcs1_pem(LineEnding::LF)
             .expect("encode test key to pkcs1 pem")
             .to_string()
@@ -241,7 +255,7 @@ mod tests {
 
     #[test]
     fn sign_challenge_rejects_invalid_lengths() {
-        let key = RsaKey::from_env(None).expect("RSA key from env valid");
+        let key = test_rsa_key_arc();
         let challenge = B64.encode(b"abc");
 
         assert!(
@@ -256,7 +270,7 @@ mod tests {
 
     #[test]
     fn sign_challenge_accepts_ipv4_and_ipv6_lengths() {
-        let key = RsaKey::from_env(None).expect("RSA key from env valid");
+        let key = test_rsa_key_arc();
         let challenge = B64.encode(b"abcd");
         let mac = [0, 1, 2, 3, 4, 5];
 
@@ -273,7 +287,7 @@ mod tests {
 
     #[test]
     fn decrypt_rejects_oversized_ciphertext() {
-        let key = RsaKey::from_env(None).expect("RSA key from env valid");
+        let key = test_rsa_key_arc();
         // 1024 base64 chars decode to 768 bytes, far larger than the 256-byte
         // RSA-2048 modulus. Must return Err rather than panic copying into the
         // modulus-sized buffer.
@@ -283,13 +297,14 @@ mod tests {
 
     #[test]
     fn decrypt_roundtrip_oaep_sha1() {
-        let key = RsaKey::from_env(None).expect("RSA key from env valid");
-        let public = RsaPublicKey::from(&key.key);
+        let key = test_rsa_key_arc();
+        let public = PublicKey::from(&key.key);
         let plaintext = b"0123456789abcdef";
+        let mut rng = rand::rng();
         let ciphertext = public
             .encrypt(
-                &mut rand::thread_rng(),
-                Oaep::new::<sha1::Sha1>(),
+                &mut rng,
+                Oaep::<sha1::Sha1>::new(),
                 plaintext,
             )
             .expect("encrypt with airport public key");
@@ -301,13 +316,13 @@ mod tests {
 
     #[test]
     fn decrypt_rejects_invalid_base64() {
-        let key = RsaKey::from_env(None).expect("RSA key from env valid");
+        let key = test_rsa_key_arc();
         assert!(key.decrypt("!!!").is_err());
     }
 
     #[test]
     fn decrypt_rejects_valid_b64_invalid_ciphertext() {
-        let key = RsaKey::from_env(None).expect("RSA key from env valid");
+        let key = test_rsa_key_arc();
         // 16 zero bytes are valid base64-decoded data but not a valid OAEP block.
         let invalid = B64.encode([0u8; 16]);
         assert!(key.decrypt(&invalid).is_err());

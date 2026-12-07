@@ -10,6 +10,13 @@
 * **crypto:** clarify AES-CTR module scope and add counter-carry/empty-input regression tests
 * **crypto:** harden ChaCha transport framing/counter handling and classify AP2 transport crypto errors explicitly
 * **crypto:** document FairPlay garble helper quirks and pin helper edge semantics with regression tests
+* **crypto:** add module-level regression tests for feature-gated crypto surface wiring (`ap2`/`video`)
+* **crypto:** add HomeKit pairing negative-path regression tests for M4 auth errors and pair-verify sequencing/lookup behavior
+* **crypto:** harden pair-verify session-state regression coverage for handshake gating, signature validation, and HKDF length limits
+* **crypto:** expand TLV codec regression coverage for typed getters and chunk-merge boundary/adjacency semantics
+* **crypto:** strengthen video AES-CTR streaming regression coverage for leftover-state transitions and split-boundary equivalence
+* **crypto:** expand video key-derivation regression coverage for determinism and seed/stream-id/label separation invariants
+* **tests:** make all-features unit tests deterministic without external RSA env vars and clear manifest hygiene warnings
 
 ## [0.10.0](https://github.com/metaneutrons/shairplay-rust/compare/v0.9.1...v0.10.0) (2026-09-06)
 

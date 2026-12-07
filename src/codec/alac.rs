@@ -902,6 +902,44 @@ mod decode_tests {
         // Should not panic — buffers allocated
     }
 
+    #[test]
+    fn alac_format_audio_format_values_map_correctly() {
+        assert_eq!(
+            AlacFormat::from_audio_format(0x0004_0000),
+            Some(AlacFormat {
+                sample_rate: 44_100,
+                bit_depth: 16,
+                channels: 2,
+            })
+        );
+        assert_eq!(
+            AlacFormat::from_audio_format(0x0008_0000),
+            Some(AlacFormat {
+                sample_rate: 44_100,
+                bit_depth: 24,
+                channels: 2,
+            })
+        );
+        assert_eq!(
+            AlacFormat::from_audio_format(0x0010_0000),
+            Some(AlacFormat {
+                sample_rate: 48_000,
+                bit_depth: 16,
+                channels: 2,
+            })
+        );
+        assert_eq!(
+            AlacFormat::from_audio_format(0x0020_0000),
+            Some(AlacFormat {
+                sample_rate: 48_000,
+                bit_depth: 24,
+                channels: 2,
+            })
+        );
+        assert_eq!(AlacFormat::from_audio_format(0x0000_FACE), None);
+        assert_eq!(AlacFormat::from_audio_format(0), None);
+    }
+
     /// Minimal MSB-first bit writer for building ALAC subframes in tests.
     struct BitWriter {
         bytes: Vec<u8>,
@@ -1048,6 +1086,33 @@ mod decode_tests {
     }
 
     #[test]
+    fn set_info_short_config_is_a_noop_after_valid_config() {
+        let mut dec = AlacDecoder::new(16, 2);
+        dec.set_info(&config_16(2, 2));
+
+        let mut w = BitWriter::new();
+        w.put(1, 3); // stereo
+        w.put(0, 4);
+        w.put(0, 12);
+        w.put(0, 1);
+        w.put(0, 2);
+        w.put(1, 1);
+        w.put(0x0102, 16);
+        w.put(0x1111, 16);
+        w.put(0x7FFF, 16);
+        w.put(0x2222, 16);
+
+        let mut out = [0u8; 32];
+        let before = dec.decode_frame(&w.bytes, &mut out);
+        assert_eq!(before, 8);
+
+        dec.set_info(&[0u8; 47]); // ignored by set_info
+
+        let after = dec.decode_frame(&w.bytes, &mut out);
+        assert_eq!(after, before);
+    }
+
+    #[test]
     fn explicit_zero_sample_frame_returns_no_samples() {
         let mut dec = AlacDecoder::new(16, 2);
         dec.set_info(&config_16(4, 2));
@@ -1062,6 +1127,29 @@ mod decode_tests {
         w.put(0, 32); // explicit output_samples = 0
 
         let mut out = [0u8; 64];
+        assert_eq!(dec.decode_frame(&w.bytes, &mut out), 0);
+    }
+
+    #[test]
+    fn output_buffer_too_small_returns_zero() {
+        let mut dec = AlacDecoder::new(16, 2);
+        dec.set_info(&config_16(4, 2));
+
+        let l: [u16; 4] = [1, 2, 3, 4];
+        let r: [u16; 4] = [5, 6, 7, 8];
+        let mut w = BitWriter::new();
+        w.put(1, 3); // stereo
+        w.put(0, 4);
+        w.put(0, 12);
+        w.put(0, 1);
+        w.put(0, 2);
+        w.put(1, 1);
+        for i in 0..4 {
+            w.put(l[i] as u32, 16);
+            w.put(r[i] as u32, 16);
+        }
+
+        let mut out = [0u8; 15]; // one byte short (needs 16)
         assert_eq!(dec.decode_frame(&w.bytes, &mut out), 0);
     }
 
@@ -1094,6 +1182,24 @@ mod decode_tests {
 
         let mut out = [0u8; 64];
         assert_eq!(dec.decode_frame(&w.bytes, &mut out), 0);
+    }
+
+    #[test]
+    fn frame_channel_element_mismatch_with_config_is_rejected() {
+        let mut mono = AlacDecoder::new(16, 1);
+        mono.set_info(&config_16(2, 1));
+        let mut stereo_frame = BitWriter::new();
+        stereo_frame.put(1, 3); // stereo element
+        stereo_frame.put(0, 32);
+        let mut out = [0u8; 32];
+        assert_eq!(mono.decode_frame(&stereo_frame.bytes, &mut out), 0);
+
+        let mut stereo = AlacDecoder::new(16, 2);
+        stereo.set_info(&config_16(2, 2));
+        let mut mono_frame = BitWriter::new();
+        mono_frame.put(0, 3); // mono element
+        mono_frame.put(0, 32);
+        assert_eq!(stereo.decode_frame(&mono_frame.bytes, &mut out), 0);
     }
 
     #[test]

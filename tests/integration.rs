@@ -11,6 +11,34 @@ use shairplay::{AudioCodec, AudioFormat, AudioHandler, AudioSession, RaopServer,
 #[path = "integration/auth_setup.rs"]
 mod auth_setup;
 
+fn test_rsa_key_path() -> &'static std::path::Path {
+    use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
+    use rsa::PrivateKey;
+    use std::sync::OnceLock;
+
+    static TEST_RSA_KEY_PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
+    TEST_RSA_KEY_PATH.get_or_init(|| {
+        let pem = {
+            let mut rng = rand::rng();
+            PrivateKey::new(&mut rng, 2048)
+                .expect("test RSA key generation")
+                .to_pkcs1_pem(LineEnding::LF)
+                .expect("encode test RSA key to PKCS#1 PEM")
+                .to_string()
+        };
+        let path = std::env::temp_dir().join(format!(
+            "shairplay-test-rsa-{}.pem",
+            std::process::id()
+        ));
+        std::fs::write(&path, pem).expect("write test RSA key file");
+        path
+    })
+}
+
+fn test_builder() -> shairplay::RaopServerBuilder {
+    RaopServer::builder().rsa_key_path(test_rsa_key_path())
+}
+
 struct TestHandler {
     inits: Arc<Mutex<Vec<AudioFormat>>>,
     volumes: Arc<Mutex<Vec<f32>>>,
@@ -58,7 +86,7 @@ async fn start_server() -> (RaopServer, u16, TestState) {
         metadata: metadata.clone(),
         coverart: coverart.clone(),
     });
-    let mut server = RaopServer::builder()
+    let mut server = test_builder()
         .name("IntegrationTest")
         .hwaddr([0x00, 0x11, 0x22, 0x33, 0x44, 0x55])
         .port(0)
@@ -102,7 +130,7 @@ fn empty_handler() -> Arc<TestHandler> {
 
 #[cfg(feature = "ap2")]
 fn ap1_builder(name: &str) -> shairplay::RaopServerBuilder {
-    RaopServer::builder()
+    test_builder()
         .name(name)
         .port(0)
         .mode(shairplay::AirPlayMode::AirPlay1)
@@ -110,7 +138,7 @@ fn ap1_builder(name: &str) -> shairplay::RaopServerBuilder {
 
 #[cfg(not(feature = "ap2"))]
 fn ap1_builder(name: &str) -> shairplay::RaopServerBuilder {
-    RaopServer::builder().name(name).port(0)
+    test_builder().name(name).port(0)
 }
 
 fn raop_txt<'a>(info: &'a shairplay::AirPlayServiceInfo, key: &str) -> &'a str {
@@ -138,7 +166,7 @@ fn assert_invalid_configuration(
 
 #[test]
 fn default_hwaddr_is_locally_administered_unicast() {
-    let server = RaopServer::builder()
+    let server = test_builder()
         .name("RandomHwaddrTest")
         .port(0)
         .build(empty_handler())
@@ -211,7 +239,7 @@ fn ap2_rejects_ap1_advertisement_options_and_keeps_its_fixed_profile() {
     use shairplay::Ap1Codec;
 
     assert_invalid_configuration(
-        RaopServer::builder()
+        test_builder()
             .name("WrongMode")
             .port(0)
             .advertise_codecs([Ap1Codec::Pcm])
@@ -219,7 +247,7 @@ fn ap2_rejects_ap1_advertisement_options_and_keeps_its_fixed_profile() {
         "AP1 advertisement options require AirPlayMode::AirPlay1",
     );
 
-    let server = RaopServer::builder()
+    let server = test_builder()
         .name("Ap2Advertisement")
         .port(0)
         .build(empty_handler())
@@ -230,7 +258,7 @@ fn ap2_rejects_ap1_advertisement_options_and_keeps_its_fixed_profile() {
 
 #[test]
 fn builder_rejects_invalid_hwaddr_length() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .name("InvalidHwaddrTest")
         .hwaddr(vec![0xAA; 5])
         .build(empty_handler());
@@ -245,7 +273,7 @@ fn builder_rejects_invalid_hwaddr_length() {
 
 #[test]
 fn builder_rejects_zero_max_clients() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .name("ZeroMaxClients")
         .port(0)
         .max_clients(0)
@@ -261,7 +289,7 @@ fn builder_rejects_zero_max_clients() {
 
 #[test]
 fn builder_rejects_zero_output_sample_rate() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .name("ZeroOutputSampleRate")
         .port(0)
         .output_sample_rate(0)
@@ -272,7 +300,7 @@ fn builder_rejects_zero_output_sample_rate() {
 
 #[test]
 fn builder_rejects_zero_output_max_channels() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .name("ZeroOutputMaxChannels")
         .port(0)
         .output_max_channels(0)
@@ -284,7 +312,7 @@ fn builder_rejects_zero_output_max_channels() {
 #[cfg(feature = "diagnostic-headers")]
 #[test]
 fn builder_accepts_redacted_header_diagnostics() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .name("RedactedDiagnostics")
         .port(0)
         .header_diagnostics(shairplay::HeaderDiagnostics::Redacted)
@@ -295,7 +323,7 @@ fn builder_accepts_redacted_header_diagnostics() {
 #[cfg(feature = "dangerous-raw-headers")]
 #[test]
 fn builder_enforces_the_raw_header_build_profile() {
-    let result = RaopServer::builder()
+    let result = test_builder()
         .name("RawDiagnostics")
         .port(0)
         .header_diagnostics(shairplay::HeaderDiagnostics::Raw)
@@ -546,7 +574,7 @@ async fn fp_setup_returns_142_bytes() {
 #[tokio::test]
 #[serial]
 async fn unauthorized_without_password_header() {
-    let mut server = RaopServer::builder()
+    let mut server = test_builder()
         .name("AuthTest")
         .hwaddr([0xAA; 6])
         .port(0)
@@ -670,7 +698,7 @@ mod ap2_tests {
 
     #[test]
     fn ap2_pin_pairing_service_info_advertises_persistent_pairing() {
-        let server = RaopServer::builder()
+        let server = test_builder()
             .name("PersistentPairingTest")
             .hwaddr([0x00, 0x11, 0x22, 0x33, 0x44, 0x55])
             .port(0)
@@ -706,7 +734,7 @@ mod ap2_tests {
     #[serial]
     async fn ap2_pair_pin_start_is_acknowledged() {
         let handler = empty_handler();
-        let mut server = RaopServer::builder()
+        let mut server = test_builder()
             .name("PinStartTest")
             .hwaddr([0x00, 0x11, 0x22, 0x33, 0x44, 0x55])
             .port(0)
@@ -791,8 +819,7 @@ mod ap2_tests {
         let n_hex = "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3BE39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA051015728E5A8AAAC42DAD33170D04507A33A85521ABDF1CBA64ECFB850458DBEF0A8AEA71575D060C7DB3970F85A6E1E4C7ABF5AE8CDB0933D71E8C94E04A25619DCEE3D2261AD2EE6BF12FFA06D98A0864D87602733EC86A64521F2B18177B200CBBE117577A615D6C770988C0BAD946E208E24FA074E5AB3143DB5BFCE0FD108E4B82D120A93AD2CAFFFFFFFFFFFFFFFF";
         let n = BigUint::parse_bytes(n_hex.as_bytes(), 16).unwrap();
         let g = BigUint::from(5u32);
-        let mut a_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut a_bytes);
+        let a_bytes = rand::random::<[u8; 32]>();
         let a = BigUint::from_bytes_be(&a_bytes);
         let big_a = g.modpow(&a, &n);
 
@@ -995,8 +1022,7 @@ mod ap2_tests {
         let n_hex = "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3BE39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF6955817183995497CEA956AE515D2261898FA051015728E5A8AAAC42DAD33170D04507A33A85521ABDF1CBA64ECFB850458DBEF0A8AEA71575D060C7DB3970F85A6E1E4C7ABF5AE8CDB0933D71E8C94E04A25619DCEE3D2261AD2EE6BF12FFA06D98A0864D87602733EC86A64521F2B18177B200CBBE117577A615D6C770988C0BAD946E208E24FA074E5AB3143DB5BFCE0FD108E4B82D120A93AD2CAFFFFFFFFFFFFFFFF";
         let n = BigUint::parse_bytes(n_hex.as_bytes(), 16).unwrap();
         let g = BigUint::from(5u32);
-        let mut a_bytes = [0u8; 32];
-        rand::RngCore::fill_bytes(&mut rand::thread_rng(), &mut a_bytes);
+        let a_bytes = rand::random::<[u8; 32]>();
         let a = BigUint::from_bytes_be(&a_bytes);
         let big_a = g.modpow(&a, &n);
 

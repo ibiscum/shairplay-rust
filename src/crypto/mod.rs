@@ -20,3 +20,54 @@ pub mod tlv;
 pub mod video_cipher;
 #[cfg(all(feature = "ap2", feature = "video"))]
 pub mod video_key;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base_crypto_modules_are_accessible() {
+        let mut ctr = super::aes::AesCtr::new(&[0u8; 16], &[0u8; 16]);
+        let mut empty = Vec::new();
+        ctr.encrypt(&mut empty);
+        assert!(empty.is_empty());
+
+        assert!(super::pairing::Pairing::generate().is_ok());
+        let mut fp = super::fairplay::FairPlay::new();
+        let mut req = [0u8; 16];
+        req[4] = 0x03;
+        req[14] = 0x00;
+        assert!(fp.setup(&req).is_ok());
+    }
+
+    #[cfg(feature = "ap2")]
+    #[test]
+    fn ap2_crypto_modules_are_accessible() {
+        let mut tlv = super::tlv::TlvValues::new();
+        tlv.add(super::tlv::TlvType::State as u8, &[1]);
+        let enc = tlv.encode();
+        assert!(super::tlv::TlvValues::decode(&enc).is_ok());
+
+        assert!(super::pairing_homekit::SrpServer::new(None).is_ok());
+        assert!(super::chacha_transport::EncryptedChannel::new(
+            b"shared-secret",
+            "write-salt",
+            "write-info",
+            "read-salt",
+            "read-info"
+        )
+        .is_ok());
+    }
+
+    #[cfg(all(feature = "ap2", feature = "video"))]
+    #[test]
+    fn video_crypto_modules_are_accessible() {
+        let mut cipher = super::video_cipher::VideoCipher::new(&[0u8; 16], &[0u8; 16]);
+        let mut payload = [0u8; 7];
+        cipher.decrypt(&mut payload);
+        assert_eq!(payload.len(), 7);
+
+        let key = super::video_key::derive_eaes_key(&[0u8; 16], &[0u8; 32]);
+        let (stream_key, stream_iv) = super::video_key::derive_stream_key_iv(&key, 7);
+        assert_eq!(stream_key.len(), 16);
+        assert_eq!(stream_iv.len(), 16);
+    }
+}

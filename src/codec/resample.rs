@@ -232,11 +232,27 @@ mod tests {
         let out2 = rs.process(&complete);
         assert!(!out2.is_empty());
     }
+
+    #[test]
+    fn mixdown_ignores_trailing_partial_frame() {
+        // 7 samples with 3-channel frames means only 2 full frames are processable.
+        let input = vec![0.1_f32, -0.1, 0.7, 0.2, -0.2, 0.8, 0.9];
+        let out = mixdown(&input, 3, 2);
+        assert_eq!(out, vec![0.1, -0.1, 0.2, -0.2]);
+    }
+
+    #[test]
+    fn mixdown_non_stereo_target_is_passthrough() {
+        // Current policy only implements downmix to stereo; other targets pass through.
+        let input = vec![0.1_f32, 0.2, 0.3, 0.4, 0.5, 0.6];
+        let out = mixdown(&input, 6, 1);
+        assert_eq!(out, input);
+    }
 }
 
 // --- Channel mixdown tests ---
 
-#[cfg(all(test, feature = "ap2"))]
+#[cfg(test)]
 mod mixdown_tests {
     use super::mixdown;
 
