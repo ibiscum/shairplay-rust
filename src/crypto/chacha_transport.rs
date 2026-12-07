@@ -137,11 +137,7 @@ pub(crate) struct StreamSharedKey {
 impl StreamSharedKey {
     /// Parse a 32-byte key from RTSP/plist payload data.
     pub(crate) fn from_slice(data: &[u8]) -> Option<Self> {
-        if data.len() != 32 {
-            return None;
-        }
-        let mut key = [0u8; 32];
-        key.copy_from_slice(data);
+        let key: [u8; 32] = data.try_into().ok()?;
         Some(Self { key })
     }
 
