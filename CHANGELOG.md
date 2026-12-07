@@ -19,6 +19,7 @@
 * **crypto:** expand video key-derivation regression coverage for determinism and seed/stream-id/label separation invariants
 * **crypto:** simplify AP2 shared-key parsing to avoid hard-coded key initializer patterns flagged by static analysis
 * **crypto:** refactor video key truncation helper to avoid zero-initialized key/IV patterns flagged by static analysis
+* **dacp:** add regression coverage for non-UTF8 status handling, generic HTTP 2xx acceptance, and wrapper path mapping completeness
 * **tests:** make all-features unit tests deterministic without external RSA env vars and clear manifest hygiene warnings
 
 ## [0.10.0](https://github.com/metaneutrons/shairplay-rust/compare/v0.9.1...v0.10.0) (2026-09-06)

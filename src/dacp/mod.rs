@@ -301,6 +301,34 @@ mod tests {
     }
 
     #[test]
+    fn command_blocking_rejects_non_utf8_response() {
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let addr = spawn_dacp_server(vec![0xFF, 0xFE, 0xFD], captured);
+
+        let mut client = DacpClient::new("DACP", "4321");
+        client.addr = Some(addr);
+        let err = client
+            .command_blocking(PLAY_PAUSE_PATH)
+            .expect_err("invalid UTF-8 response should fail");
+        assert!(err.to_string().contains("DACP command failed"));
+    }
+
+    #[test]
+    fn command_blocking_accepts_other_2xx_codes() {
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let addr = spawn_dacp_server(
+            b"HTTP/1.1 299 Misc Success\r\nContent-Length: 0\r\n\r\n".to_vec(),
+            captured,
+        );
+
+        let mut client = DacpClient::new("DACP", "4321");
+        client.addr = Some(addr);
+        client
+            .command_blocking(PLAY_PAUSE_PATH)
+            .expect("any HTTP/1.x 2xx should succeed");
+    }
+
+    #[test]
     fn wrapper_methods_send_expected_paths() {
         let scenarios: Vec<(&str, Box<dyn Fn(&DacpClient) -> Result<(), NetworkError>>)> = vec![
             (PLAY_PAUSE_PATH, Box::new(|c| c.play_pause_blocking())),
@@ -312,12 +340,24 @@ mod tests {
                 Box::new(|c| c.set_volume_blocking(200)),
             ),
             (
+                "/ctrl-int/1/setproperty?dmcp.volume=55",
+                Box::new(|c| c.set_volume_blocking(55)),
+            ),
+            (
                 "/ctrl-int/1/setproperty?dacp.shufflestate=1",
                 Box::new(|c| c.set_shuffle_blocking(true)),
             ),
             (
+                "/ctrl-int/1/setproperty?dacp.shufflestate=0",
+                Box::new(|c| c.set_shuffle_blocking(false)),
+            ),
+            (
                 "/ctrl-int/1/setproperty?dacp.repeatstate=2",
                 Box::new(|c| c.set_repeat_blocking(9)),
+            ),
+            (
+                "/ctrl-int/1/setproperty?dacp.repeatstate=1",
+                Box::new(|c| c.set_repeat_blocking(1)),
             ),
         ];
 
