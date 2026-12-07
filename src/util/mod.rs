@@ -69,6 +69,24 @@ mod tests {
         assert_eq!(hwaddr_airplay(&[]), "");
     }
 
+    #[test]
+    fn hwaddr_formatting_single_byte_has_no_extra_separators() {
+        assert_eq!(hwaddr_raop(&[0x0a]), "0A");
+        assert_eq!(hwaddr_airplay(&[0x0a]), "0a");
+    }
+
+    #[test]
+    fn hwaddr_formatting_preserves_full_width_and_separator_count() {
+        let hw = [0x00, 0x01, 0x0a, 0x10];
+        let raop = hwaddr_raop(&hw);
+        let airplay = hwaddr_airplay(&hw);
+
+        assert_eq!(raop, "00010A10");
+        assert_eq!(airplay, "00:01:0a:10");
+        assert_eq!(raop.len(), hw.len() * 2);
+        assert_eq!(airplay.matches(':').count(), hw.len() - 1);
+    }
+
     #[cfg(feature = "ap2")]
     #[test]
     fn nanos_u128_to_u64_saturates() {

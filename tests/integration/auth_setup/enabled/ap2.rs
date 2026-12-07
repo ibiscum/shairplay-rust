@@ -65,6 +65,16 @@ async fn ap2_paired_connection_cannot_use_classic_compatibility_ack() {
         assert!(reply.contains("\r\nCSeq: 1\r\n"));
         assert!(reply.contains("\r\nServer: AirTunes/105.1\r\n"));
     }
+    let options = wire("OPTIONS", "*", "Content-Length: 0\r\n", &[]);
+    let encrypted = cipher.encrypt_ctx.encrypt(&options).unwrap();
+    tokio::time::timeout(IO_TIMEOUT, stream.write_all(&encrypted))
+        .await
+        .unwrap()
+        .unwrap();
+    let reply = encrypted_response(&mut stream, &mut cipher).await;
+    assert!(reply.starts_with("RTSP/1.0 200 OK\r\n"));
+    assert!(reply.contains("\r\nCSeq: 1\r\n"));
+    assert!(reply.contains("\r\nServer: AirTunes/105.1\r\n"));
     assert!(handler.inits.lock().unwrap().is_empty());
     drop(stream);
     server.stop().await;

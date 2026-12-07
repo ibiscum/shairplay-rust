@@ -172,6 +172,10 @@ async fn play_session(port: u16, tcp: bool, events: &mut UnboundedReceiver<Event
         // Repeating the probe must leave an already playing stream unchanged.
         write(&mut client, &request(2, None)).await;
         read_response(&mut client).await.assert_empty(200, "2");
+        assert!(
+            events.try_recv().is_err(),
+            "probe during playback must not emit lifecycle/sample events"
+        );
     }
     write(&mut client, &wire("TEARDOWN", "/stream", "", &[])).await;
     read_response(&mut client).await.assert_empty(200, "1");

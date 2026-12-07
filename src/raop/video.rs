@@ -137,4 +137,26 @@ mod tests {
         assert_eq!(packet.timestamp, 0x0102_0304_0506_0708);
         assert_eq!(packet.payload.as_ref(), b"hvcc");
     }
+
+    struct MinimalSession;
+
+    impl VideoSession for MinimalSession {
+        fn on_video(&mut self, _packet: VideoPacket) {}
+    }
+
+    #[test]
+    fn default_on_video_end_is_noop() {
+        let mut session = MinimalSession;
+        session.on_video_end();
+    }
+
+    #[test]
+    fn packet_kind_other_preserves_code() {
+        let packet = VideoPacket {
+            kind: PacketKind::Other(4097),
+            timestamp: 7,
+            payload: Bytes::from_static(b"x"),
+        };
+        assert_eq!(packet.kind, PacketKind::Other(4097));
+    }
 }

@@ -27,6 +27,28 @@ fn wire(method: &str, path: &str, headers: &str, body: &[u8]) -> Vec<u8> {
     result
 }
 
+#[test]
+fn wire_preserves_header_and_body_framing() {
+    let body = [0x01, 0x02, 0x03];
+    let wire = wire(
+        "POST",
+        "/auth-setup",
+        "Content-Length: 3\r\nContent-Type: application/octet-stream\r\n",
+        &body,
+    );
+    let header_end = wire
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .expect("header terminator")
+        + 4;
+    let headers = std::str::from_utf8(&wire[..header_end]).expect("utf-8 headers");
+    assert!(headers.starts_with("POST /auth-setup RTSP/1.0\r\n"));
+    assert!(headers.contains("\r\nCSeq: 1\r\n"));
+    assert!(headers.contains("\r\nContent-Length: 3\r\n"));
+    assert!(headers.contains("\r\nContent-Type: application/octet-stream\r\n"));
+    assert_eq!(&wire[header_end..], &body);
+}
+
 async fn assert_closed(client: &mut BufReader<TcpStream>) {
     let mut byte = [0];
     assert_eq!(
@@ -210,7 +232,7 @@ async fn rejects_bad_framing_from_headers_without_waiting_for_body() {
 #[tokio::test]
 #[serial]
 async fn strict_target_matching_preserves_other_routes() {
-    let (mut server, _) = start().await;
+    let (mut server, handler) = start().await;
     let mut client = connect(server.service_info().port).await;
     for (method, path, status) in [
         ("GET", "/auth-setup", 404),
@@ -231,6 +253,10 @@ async fn strict_target_matching_preserves_other_routes() {
         .await;
         read_response(&mut client).await.assert_empty(status, "1");
     }
+    assert!(
+        handler.inits.lock().unwrap().is_empty(),
+        "non-matching auth-setup targets must not start playback"
+    );
     drop(client);
     server.stop().await;
 }

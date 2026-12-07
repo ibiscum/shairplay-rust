@@ -5,8 +5,6 @@
 mod enabled;
 
 use super::{ap1_builder, empty_handler, raop_txt, start_server};
-#[cfg(feature = "pipewire-auth-setup-compat")]
-use super::test_builder;
 use md5::{Digest, Md5};
 use serial_test::serial;
 use shairplay::proto::http::HttpRequest;
@@ -157,6 +155,38 @@ fn source_probe_survives_every_request_split() {
     assert_eq!(parsed.data(), Some(body.as_slice()));
 }
 
+#[test]
+fn request_adds_authorization_header_only_when_provided() {
+    let without_auth = request(7, None);
+    let without_auth_headers = std::str::from_utf8(
+        &without_auth[..without_auth
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("header terminator")
+            + 4],
+    )
+    .expect("request headers are utf-8");
+    assert!(without_auth_headers.contains("CSeq: 7\r\n"));
+    assert!(!without_auth_headers.contains("\r\nAuthorization: "));
+
+    let with_auth = request(8, Some("Digest abc"));
+    let with_auth_headers = std::str::from_utf8(
+        &with_auth[..with_auth
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .expect("header terminator")
+            + 4],
+    )
+    .expect("request headers are utf-8");
+    assert!(with_auth_headers.contains("CSeq: 8\r\n"));
+    assert!(with_auth_headers.contains("\r\nAuthorization: Digest abc\r\n"));
+    assert_eq!(
+        with_auth_headers.matches("Authorization:").count(),
+        1,
+        "authorization header must be emitted once"
+    );
+}
+
 #[tokio::test]
 #[serial]
 async fn unavailable_probe_pipeline_preserves_large_coverart() {
@@ -222,6 +252,14 @@ fn authorization(nonce: &str, password: &str) -> String {
     format!(
         "Digest username=\"user\", realm=\"airplay\", nonce=\"{nonce}\", uri=\"/auth-setup\", response=\"{response}\""
     )
+}
+
+#[test]
+fn authorization_matches_known_digest_vector() {
+    assert_eq!(
+        authorization("0123456789abcdef", "test-password"),
+        "Digest username=\"user\", realm=\"airplay\", nonce=\"0123456789abcdef\", uri=\"/auth-setup\", response=\"581789905d008671d4fefed43ae9fd3b\""
+    );
 }
 
 #[tokio::test]

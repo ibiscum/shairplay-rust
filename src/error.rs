@@ -121,3 +121,38 @@ pub enum CodecError {
     #[error("unsupported format: {0}")]
     UnsupportedFormat(String),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shairplay_error_from_conversions_preserve_variant() {
+        let server = ShairplayError::from(ServerError::MaxClients(0));
+        assert!(matches!(server, ShairplayError::Server(ServerError::MaxClients(0))));
+
+        let protocol = ShairplayError::from(ProtocolError::Incomplete);
+        assert!(matches!(protocol, ShairplayError::Protocol(ProtocolError::Incomplete)));
+
+        let codec = ShairplayError::from(CodecError::UnsupportedFormat("alac".into()));
+        assert!(matches!(
+            codec,
+            ShairplayError::Codec(CodecError::UnsupportedFormat(ref msg)) if msg == "alac"
+        ));
+    }
+
+    #[test]
+    fn display_messages_match_public_error_contract() {
+        let err = ShairplayError::from(ServerError::InvalidConfiguration("bad config"));
+        assert_eq!(
+            err.to_string(),
+            "server error: invalid server configuration: bad config"
+        );
+
+        let err = ShairplayError::from(NetworkError::Bind(7000));
+        assert_eq!(err.to_string(), "network error: bind failed on port 7000");
+
+        let err = ShairplayError::from(CryptoError::PairingVerify);
+        assert_eq!(err.to_string(), "crypto error: pairing verification failed");
+    }
+}

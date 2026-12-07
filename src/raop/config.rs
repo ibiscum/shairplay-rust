@@ -101,6 +101,25 @@ mod ap1_advertisement_tests {
                 .is_err()
         );
     }
+
+    #[test]
+    fn try_new_uses_defaults_when_fields_are_omitted() {
+        let from_defaults = Ap1Advertisement::default();
+        let from_try_new = Ap1Advertisement::try_new(None, None).unwrap();
+        assert_eq!(from_try_new, from_defaults);
+    }
+
+    #[test]
+    fn try_new_overrides_only_requested_dimension() {
+        let codecs_only = Ap1Advertisement::try_new(Some(vec![Ap1Codec::Alac]), None).unwrap();
+        assert_eq!(codecs_only.codecs_txt(), "1");
+        assert_eq!(codecs_only.encryption_txt(), "0");
+
+        let encryption_only =
+            Ap1Advertisement::try_new(None, Some(vec![Ap1Encryption::Rsa])).unwrap();
+        assert_eq!(encryption_only.codecs_txt(), "0,1");
+        assert_eq!(encryption_only.encryption_txt(), "1");
+    }
 }
 
 fn configured_or_default<T: Copy + Eq>(
@@ -201,6 +220,26 @@ mod status_flag_tests {
             ap2_status_flags(true, true),
             0x604,
             "PIN, paired (bits 9+10, like Apple TV)"
+        );
+    }
+
+    #[test]
+    fn status_flags_are_composed_from_named_bits() {
+        let transient = ap2_status_flags(false, false);
+        assert_eq!(transient, AP2_STATUS_AUDIO_ATTACHED);
+
+        let pin_unpaired = ap2_status_flags(true, false);
+        assert_eq!(
+            pin_unpaired,
+            AP2_STATUS_AUDIO_ATTACHED | AP2_STATUS_ONE_TIME_PAIRING_REQUIRED
+        );
+
+        let pin_paired = ap2_status_flags(true, true);
+        assert_eq!(
+            pin_paired,
+            AP2_STATUS_AUDIO_ATTACHED
+                | AP2_STATUS_ONE_TIME_PAIRING_REQUIRED
+                | AP2_STATUS_DEVICE_SETUP_FOR_HK_ACCESS_CONTROL
         );
     }
 }

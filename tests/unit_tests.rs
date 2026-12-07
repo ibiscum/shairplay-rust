@@ -122,6 +122,17 @@ fn http_request_with_body() {
 }
 
 #[test]
+fn http_request_body_requires_full_content_length() {
+    let mut req = HttpRequest::new();
+    req.add_data(b"POST /fp-setup RTSP/1.0\r\nContent-Length: 4\r\n\r\nABC")
+        .unwrap();
+    assert!(!req.is_complete(), "request must remain incomplete until full body arrives");
+    req.add_data(b"D").unwrap();
+    assert!(req.is_complete());
+    assert_eq!(req.data(), Some(b"ABCD".as_ref()));
+}
+
+#[test]
 fn http_response_serialize() {
     let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
     resp.add_header("CSeq", "1");

@@ -143,6 +143,22 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod socket_tests {
+    use super::socket_ip_bytes;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+    #[test]
+    fn socket_ip_bytes_encodes_ipv4_and_ipv6_octets() {
+        let v4 = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 25)), 7000);
+        assert_eq!(socket_ip_bytes(v4), vec![192, 168, 1, 25]);
+
+        let v6_addr = Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 1);
+        let v6 = SocketAddr::new(IpAddr::V6(v6_addr), 7001);
+        assert_eq!(socket_ip_bytes(v6), v6_addr.octets().to_vec());
+    }
+}
+
 fn socket_ip_bytes(address: SocketAddr) -> Vec<u8> {
     match address.ip() {
         std::net::IpAddr::V4(ip) => ip.octets().to_vec(),

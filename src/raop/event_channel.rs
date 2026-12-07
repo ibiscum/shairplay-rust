@@ -193,6 +193,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn handle_stream_accepts_valid_inbound_then_still_sends_outbound() {
+        let secret = [0x55u8; 64];
+        let (server_stream, mut client_stream) = connected_stream_pair().await;
+
+        let (tx, rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let server = tokio::spawn(EventChannel::handle_stream(
+            server_stream,
+            server_event_channel(&secret),
+            rx,
+        ));
+
+        let mut client_channel = client_event_channel(&secret);
+        let inbound = client_channel
+            .encrypt_ctx
+            .encrypt(b"inbound-event")
+            .expect("encrypt inbound frame");
+        client_stream
+            .write_all(&inbound)
+            .await
+            .expect("write encrypted inbound frame");
+
+        let outbound_payload = b"outbound-after-inbound".to_vec();
+        tx.send(outbound_payload.clone())
+            .expect("queue outbound after inbound");
+
+        let mut encrypted = vec![0u8; 256];
+        let n = timeout(Duration::from_secs(1), client_stream.read(&mut encrypted))
+            .await
+            .expect("timely outbound read")
+            .expect("socket read");
+        assert!(n > 0);
+
+        let (plain, consumed) = client_channel
+            .decrypt_ctx
+            .decrypt(&encrypted[..n])
+            .expect("decrypt outbound frame");
+        assert_eq!(consumed, n);
+        assert_eq!(plain, outbound_payload);
+
+        drop(tx);
+        client_stream.shutdown().await.expect("shutdown client stream");
+        timeout(Duration::from_secs(1), server)
+            .await
+            .expect("server exits promptly")
+            .expect("server join");
+    }
+
+    #[tokio::test]
     async fn handle_stream_stops_on_decrypt_error() {
         let secret = [0x77u8; 64];
         let (server_stream, mut client_stream) = connected_stream_pair().await;

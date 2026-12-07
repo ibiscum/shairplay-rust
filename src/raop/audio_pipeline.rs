@@ -102,4 +102,30 @@ mod tests {
         nonce_tampered[tail_start] ^= 0x01; // nonce mismatch → tag fails
         assert!(decrypt_rtp_chacha(&cipher, &nonce_tampered).is_none());
     }
+
+    #[test]
+    fn decrypt_rtp_chacha_accepts_minimum_length_packet_with_empty_plaintext() {
+        let cipher = ChaCha20Poly1305::new((&[7u8; 32]).into());
+        let header = [0x80, 0x60, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3];
+        let pkt = encrypt_frame(&cipher, header, [1u8; 8], b"");
+        assert_eq!(
+            pkt.len(),
+            RTP_HEADER_LEN + CHACHA_TAG_LEN + NONCE_TRAIL_LEN
+        );
+        assert_eq!(decrypt_rtp_chacha(&cipher, &pkt).as_deref(), Some(&b""[..]));
+    }
+
+    #[test]
+    fn decrypt_rtp_chacha_authenticates_only_rtp_bytes_4_to_11_as_aad() {
+        let cipher = ChaCha20Poly1305::new((&[7u8; 32]).into());
+        let header = [0x80, 0x60, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3];
+        let mut pkt = encrypt_frame(&cipher, header, [9u8; 8], b"payload");
+
+        // Header bytes 0..4 are not part of AAD by design.
+        pkt[0] ^= 0x01;
+        pkt[1] ^= 0x01;
+        pkt[2] ^= 0x01;
+        pkt[3] ^= 0x01;
+        assert_eq!(decrypt_rtp_chacha(&cipher, &pkt).as_deref(), Some(&b"payload"[..]));
+    }
 }

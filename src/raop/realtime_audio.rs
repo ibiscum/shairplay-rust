@@ -379,4 +379,58 @@ mod tests {
         assert_eq!(format.channels, 2);
         assert_eq!(format.sample_rate, 96_000);
     }
+
+    #[tokio::test]
+    async fn run_initializes_with_source_rate_and_without_channel_upmix() {
+        let receiver = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let receiver_addr = receiver.local_addr().unwrap();
+        let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+
+        let init_calls = Arc::new(AtomicUsize::new(0));
+        let process_calls = Arc::new(AtomicUsize::new(0));
+        let init_format = Arc::new(Mutex::new(None));
+        let handler: Arc<dyn AudioHandler> = Arc::new(CaptureHandler {
+            init_calls: Arc::clone(&init_calls),
+            process_calls: Arc::clone(&process_calls),
+            init_format: Arc::clone(&init_format),
+        });
+
+        let task = tokio::spawn(run(
+            receiver,
+            crate::crypto::chacha_transport::StreamSharedKey::from_slice(&[11u8; 32]).unwrap(),
+            handler,
+            OutputConfig {
+                source_sample_rate: 44_100,
+                samples_per_frame: 352,
+                channels: 2,
+                bit_depth: 16,
+                sample_rate: None,
+                max_channels: Some(8),
+            },
+        ));
+
+        // Triggers lazy init path; decrypt will fail and no samples are emitted.
+        let invalid_packet = vec![0u8; RTP_HEADER_LEN + CHACHA_TAG_LEN + NONCE_TRAIL_LEN];
+        sender.send_to(&invalid_packet, receiver_addr).await.unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while init_calls.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        task.abort();
+
+        assert_eq!(init_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(process_calls.load(Ordering::SeqCst), 0);
+
+        let format = init_format
+            .lock()
+            .expect("init format mutex poisoned")
+            .expect("audio_init should capture format");
+        assert_eq!(format.channels, 2, "realtime path must not upmix channels");
+        assert_eq!(
+            format.sample_rate, 44_100,
+            "realtime path must use source rate when no target is configured"
+        );
+    }
 }

@@ -544,6 +544,18 @@ mod tests {
         req
     }
 
+    fn binary_post_request(path: &str, body: &[u8]) -> HttpRequest {
+        let mut msg = format!(
+            "POST {path} RTSP/1.0\r\nCSeq: 1\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        msg.extend_from_slice(body);
+        let mut req = HttpRequest::new();
+        req.add_data(&msg).unwrap();
+        req
+    }
+
     /// A malformed fp-setup M1 (version byte != 0x03) must surface the FairPlay
     /// `CryptoError` to the application via `on_error`, exactly once.
     #[test]
@@ -628,6 +640,38 @@ mod tests {
 
         assert!(out.is_none());
         assert!(handler.progress.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pair_setup_requires_exact_m1_length_and_sets_binary_content_type() {
+        let handler = Arc::new(RecordingHandler::default());
+        let mut conn = test_connection(handler);
+
+        let short_req = binary_post_request("/pair-setup", &[0u8; 31]);
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        assert!(handle_pair_setup(&mut conn, &short_req, &mut resp).is_none());
+
+        let ok_req = binary_post_request("/pair-setup", &[0u8; 32]);
+        let mut ok_resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        let body = handle_pair_setup(&mut conn, &ok_req, &mut ok_resp).expect("pair-setup body");
+        assert_eq!(body.len(), 32);
+        let wire = String::from_utf8(ok_resp.get_data().to_vec()).unwrap();
+        assert!(wire.contains("Content-Type: application/octet-stream"));
+    }
+
+    #[test]
+    fn pair_verify_finish_failure_surfaces_error_and_disconnects() {
+        let handler = Arc::new(RecordingHandler::default());
+        let mut conn = test_connection(handler.clone());
+
+        let mut body = vec![0u8; 4 + 64];
+        body[0] = 0; // M3/finalize step
+        let req = binary_post_request("/pair-verify", &body);
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+
+        assert!(handle_pair_verify(&mut conn, &req, &mut resp).is_none());
+        assert!(resp.get_disconnect());
+        assert_eq!(handler.errors.lock().unwrap().len(), 1);
     }
 }
 
@@ -720,7 +764,7 @@ mod ap2_tests {
             #[cfg(feature = "video")]
             eiv: None,
             #[cfg(feature = "hls")]
-            hls_state: std::sync::Arc::new(std::sync::Mutex::new(crate::raop::hls::HlsState::new())),
+            hls_state: crate::raop::hls::HlsState::new(),
         }
     }
 

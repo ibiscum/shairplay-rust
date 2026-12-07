@@ -154,6 +154,21 @@ fn bytes_after_completion_are_retained_as_leftover() {
 }
 
 #[test]
+fn zero_length_body_completes_immediately_and_preserves_pipeline_bytes() {
+    let mut request = HttpRequest::new();
+    request
+        .add_data_with_body_limit(
+            b"POST /small RTSP/1.0\r\nContent-Length: 0\r\n\r\nOPTIONS * RTSP/1.0\r\n\r\n",
+            |_| Ok(0),
+        )
+        .unwrap();
+    assert!(request.headers_complete());
+    assert!(request.is_complete());
+    assert!(request.data().is_none());
+    assert_eq!(request.take_leftover(), b"OPTIONS * RTSP/1.0\r\n\r\n");
+}
+
+#[test]
 fn header_limits_exclude_coalesced_bodies_and_include_terminators() {
     let prefix = b"GET / RTSP/1.0\r\nX: ";
     for extra in [0, 1] {
@@ -194,4 +209,61 @@ fn global_body_and_header_count_limits_cannot_be_widened() {
     }
     let request = parse_fragmented(b"POST / RTSP/1.0\r\nContent-Length: \t003 \t\r\n\r\nabc");
     assert_eq!(request.data(), Some(b"abc".as_slice()));
+}
+
+#[test]
+fn policy_runs_only_after_headers_are_complete() {
+    let mut request = HttpRequest::new();
+    let mut policy_calls = 0usize;
+
+    request
+        .add_data_with_body_limit(b"POST /small RTSP/1.0\r\nContent-Length: 3\r\n", |_| {
+            policy_calls += 1;
+            Ok(3)
+        })
+        .unwrap();
+    assert_eq!(policy_calls, 0, "policy ran before header terminator");
+    assert!(!request.headers_complete());
+
+    request
+        .add_data_with_body_limit(b"\r\nab", |_| {
+            policy_calls += 1;
+            Ok(3)
+        })
+        .unwrap();
+    assert_eq!(policy_calls, 1, "policy should run exactly once");
+    assert!(request.headers_complete());
+    assert!(!request.is_complete());
+
+    request
+        .add_data_with_body_limit(b"c", |_| {
+            policy_calls += 1;
+            Ok(3)
+        })
+        .unwrap();
+    assert_eq!(policy_calls, 1, "policy must not run again after headers");
+    assert!(request.is_complete());
+    assert_eq!(request.data(), Some(b"abc".as_slice()));
+}
+
+#[test]
+fn response_finish_includes_body_length_only_for_non_empty_bodies() {
+    let mut with_body = HttpResponse::new("RTSP/1.0", 200, "OK");
+    with_body.add_header("CSeq", "1");
+    with_body.finish(Some(b"abc"));
+    let with_body = String::from_utf8(with_body.get_data().to_vec()).unwrap();
+    assert!(with_body.contains("Content-Length: 3\r\n\r\nabc"));
+
+    let mut empty_body = HttpResponse::new("RTSP/1.0", 200, "OK");
+    empty_body.add_header("CSeq", "1");
+    empty_body.finish(Some(b""));
+    let empty_body = String::from_utf8(empty_body.get_data().to_vec()).unwrap();
+    assert!(!empty_body.contains("Content-Length:"));
+    assert!(empty_body.ends_with("\r\n\r\n"));
+
+    let mut absent_body = HttpResponse::new("RTSP/1.0", 200, "OK");
+    absent_body.add_header("CSeq", "1");
+    absent_body.finish(None);
+    let absent_body = String::from_utf8(absent_body.get_data().to_vec()).unwrap();
+    assert_eq!(empty_body, absent_body);
 }

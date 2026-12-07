@@ -495,3 +495,39 @@ impl RaopServer {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn random_hwaddr_is_locally_administered_unicast_and_six_bytes() {
+        for _ in 0..32 {
+            let hwaddr = random_hwaddr();
+            assert_eq!(hwaddr.len(), super::super::MAX_HWADDR_LEN);
+            assert_eq!(hwaddr[0] & 0x02, 0x02, "local-admin bit must be set");
+            assert_eq!(hwaddr[0] & 0x01, 0x00, "multicast bit must be clear");
+        }
+    }
+
+    #[cfg(feature = "ap2")]
+    #[test]
+    fn derive_pi_from_hwaddr_is_deterministic_and_uuid_shaped() {
+        let hwaddr = [0x10, 0x20, 0x30, 0x40, 0x50, 0x60];
+        let pi_a = derive_pi_from_hwaddr(&hwaddr);
+        let pi_b = derive_pi_from_hwaddr(&hwaddr);
+
+        assert_eq!(pi_a, pi_b, "pairing identifier must be deterministic");
+        assert_eq!(pi_a.len(), 36);
+        assert_eq!(&pi_a[8..9], "-");
+        assert_eq!(&pi_a[13..14], "-");
+        assert_eq!(&pi_a[18..19], "-");
+        assert_eq!(&pi_a[23..24], "-");
+        assert_eq!(&pi_a[14..15], "4", "UUID version nibble must be 4");
+        let variant_nibble = &pi_a[19..20];
+        assert!(
+            matches!(variant_nibble, "8" | "9" | "a" | "b"),
+            "UUID variant nibble must be 8..b, got {variant_nibble}"
+        );
+    }
+}

@@ -151,4 +151,30 @@ mod tests {
         assert_eq!(sdp.aesiv(), None);
         assert_eq!(sdp.min_latency(), None);
     }
+
+    #[test]
+    fn duplicate_session_fields_use_first_value() {
+        let sdp = Sdp::parse("v=0\nv=1\nc=IN IP4 192.168.1.2\nc=IN IP4 10.0.0.1\n");
+        assert_eq!(sdp.version(), Some("0"));
+        assert_eq!(sdp.connection(), Some("IN IP4 192.168.1.2"));
+    }
+
+    #[test]
+    fn malformed_lines_and_attributes_without_values_are_ignored() {
+        let sdp = Sdp::parse(
+            "x-not-sdp\n\
+             a=rtpmap\n\
+             a=fmtp:\n\
+             a=unknown: value\n\
+             a=rtpmap: 96 L16/44100/2\n",
+        );
+        assert_eq!(sdp.rtpmap(), Some("96 L16/44100/2"));
+        assert_eq!(sdp.fmtp(), None);
+    }
+
+    #[test]
+    fn attribute_values_preserve_additional_colons() {
+        let sdp = Sdp::parse("a=rsaaeskey:abc:def:ghi\n");
+        assert_eq!(sdp.rsaaeskey(), Some("abc:def:ghi"));
+    }
 }

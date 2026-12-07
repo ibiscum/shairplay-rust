@@ -22,6 +22,42 @@
 * **dacp:** add regression coverage for non-UTF8 status handling, generic HTTP 2xx acceptance, and wrapper path mapping completeness
 * **net:** fix AP2-only test feature gating (`hls`/`video`) and expand regression coverage for feature bitmasks, mDNS TXT flags, protocol-header diagnostics, and PTP timing edge cases
 * **net:** strengthen RTSP ingestion/server regressions for request sequencing, close semantics, bind auto-port behavior, and server start idempotence
+* **proto/http:** add parser/response regression tests for one-shot policy invocation timing and `Content-Length` emission semantics for empty vs non-empty bodies
+* **proto/http:** add zero-length `Content-Length` regression coverage to ensure immediate completion and correct pipelined-byte retention
+* **proto/digest:** expand digest-auth regression coverage for required-parameter quoting, realm/nonce/uri mismatch rejection, and method-bound response validation
+* **proto/dmap:** add regression coverage for numeric track/disc parsing and duplicate-field precedence when malformed UTF-8 chunks follow valid metadata
+* **proto/sdp:** add regression coverage for first-value-wins session fields, malformed-line/empty-attribute handling, and colon-preserving attribute value parsing
+* **raop/audio_pipeline:** add AP2 ChaCha RTP decrypt regressions for minimum-length empty-payload frames and explicit AAD boundary behavior (RTP bytes 4..11)
+* **raop/auth_setup:** clarify probe-policy vs content-type responsibilities with regressions for length-only body policy and strict octet-stream content-type matching
+* **raop/buffer:** expand RTP buffer regressions for resend-wait vs silence fallback, stale packet dropping after window advance, and invalid flush-target emptying behavior
+* **raop/buffered_audio:** add playout-command regressions for pause/resume anchor behavior and flush propagation when no buffered timestamps match the RTSP flush range
+* **raop/config:** add regression coverage for AP1 advertisement default/partial-override behavior and AP2 status-flag composition via named bit constants
+* **raop/connection:** add regression coverage for per-connection socket IP byte encoding across IPv4 and IPv6 addresses
+* **raop/event_channel:** add AP2 encrypted-channel regression coverage for valid inbound-frame handling without breaking subsequent outbound encrypted event delivery
+* **raop/handlers_ap1:** add AP1 pairing regressions for strict pair-setup M1 length/content-type behavior and pair-verify finalize-failure disconnect/error propagation
+* **raop/handlers_ap2:** close AP2 handler-test gaps for zero-range FLUSH defaults, invalid set-rate plist no-op dispatch, and stream-setup acknowledgement invariants for type-130/no-seed and unknown stream types
+* **raop/handlers_hls:** add HLS regressions for default `/play` start-position behavior, no-handler `/play` no-op state preservation, and `/playback-info` loaded-range clamping when position exceeds duration
+* **raop/handlers_ap1, raop/handlers_ap2:** fix HLS-feature test fixture wiring to initialize `hls_state` with the concrete state type expected by `RaopConnection`
+* **raop/hls:** add state-lifecycle regressions for idempotent `clear_session`, stale session-id clearing without an active session, and `replace_session` behavior when the new session omits an Apple session-id
+* **raop/mod:** strengthen core RAOP regressions for IPv6 byte-slice decoding at max-value boundaries and deterministic DACP available-command ordering without duplicates
+* **raop/ntp:** extend timing regressions for invalid/short request rejection in response builder and responder-side filtering of timing requests from unexpected peers
+* **raop/realtime_audio:** add AP2 realtime-format regression coverage to pin source-rate fallback behavior and prevent unintended channel upmix during lazy session initialization
+* **raop/rtp:** extend AP1 RTP regressions for IPv4-mapped IPv6 remote-address parsing and explicit IPv6 link-local bind-address boundary behavior (`fe80::/10` vs non-link-local `fec0::/10`)
+* **raop/rtsp:** harden FLUSH `RTP-Info` sequence parsing for keys with surrounding whitespace and add regressions for case-insensitive key matching, malformed-first-seq rejection, and baseline RTSP response header invariants
+* **raop/server:** add server-core regressions for generated MAC-address invariants (6-byte locally administered unicast) and AP2 pairing-identifier derivation stability/UUID shape guarantees
+* **raop/types:** strengthen AP2 pairing-store regressions for repeated device-key writes (last-write-wins) and unknown-device removals preserving existing pairings plus persisted identity seed
+* **raop/video_stream:** add mirroring-stream regression coverage to ensure non-payload packet types (plist/control frames) are forwarded verbatim without accidental cipher mutation while still ending sessions cleanly
+* **raop/video:** add video-surface regressions to pin default `VideoSession::on_video_end` no-op behavior and preserve `PacketKind::Other` discriminator values in delivered packets
+* **util:** expand hardware-address formatting regressions for single-byte edge behavior, zero-padded hex width guarantees, and exact AirPlay separator counts
+* **error:** add top-level error regression coverage for `From` variant mapping and stable user-facing `Display` message composition across server/network/crypto error classes
+* **lib:** add crate-root API smoke regressions to pin core public re-exports (default + `ap2`) and catch accidental surface breakage early
+* **integration/auth_setup:** harden PipeWire-probe integration regressions by pinning optional-authorization header emission behavior and a fixed digest-auth response vector for `/auth-setup`
+* **integration/auth_setup:** remove an unused feature-gated import in the baseline auth-setup suite to keep compatibility-feature integration builds warning-clean
+* **integration/auth_setup/enabled/ap2:** extend paired-control-channel compatibility regression to assert `/auth-setup` rejection remains route-specific by validating encrypted `OPTIONS *` still succeeds after repeated encrypted `/auth-setup` 404 responses
+* **integration/auth_setup/enabled/playback:** tighten playback compatibility regression by asserting repeated `/auth-setup` probes during active AP1 playback emit no extra lifecycle or sample events
+* **integration/auth_setup/enabled:** strengthen strict-target routing regressions by asserting non-matching `/auth-setup` variants never initialize audio sessions while normal `OPTIONS` handling remains intact
+* **integration/auth_setup/enabled:** add helper-level framing regression coverage for RTSP wire construction (`CSeq`, header terminator, and exact body preservation) to guard probe-request serialization invariants
+* **tests/unit_tests:** add HTTP parser regression coverage ensuring requests remain incomplete until the full declared `Content-Length` body is received across incremental reads
 * **tests:** make all-features unit tests deterministic without external RSA env vars and clear manifest hygiene warnings
 
 ## [0.10.0](https://github.com/metaneutrons/shairplay-rust/compare/v0.9.1...v0.10.0) (2026-09-06)

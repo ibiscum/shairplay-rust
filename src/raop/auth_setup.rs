@@ -87,6 +87,15 @@ mod tests {
     }
 
     #[test]
+    fn body_policy_allows_missing_or_non_probe_content_type() {
+        let missing_type = request_with_headers("Content-Length: 33\r\n");
+        assert!(body_policy(&missing_type).is_ok());
+
+        let wrong_type = request_with_headers("Content-Length: 33\r\nContent-Type: text/plain\r\n");
+        assert!(body_policy(&wrong_type).is_ok());
+    }
+
+    #[test]
     fn content_type_validation_is_still_strict() {
         let wrong_type = request_with_headers("Content-Length: 33\r\nContent-Type: text/plain\r\n");
         assert!(!has_expected_content_type(&wrong_type));
@@ -98,5 +107,16 @@ mod tests {
             "Content-Length: 33\r\nContent-Type:\tApplication/Octet-Stream\t\r\n",
         );
         assert!(body_policy(&req).is_ok());
+    }
+
+    #[test]
+    fn content_type_validation_rejects_parameters_and_missing_header() {
+        let with_parameters = request_with_headers(
+            "Content-Length: 33\r\nContent-Type: application/octet-stream; charset=binary\r\n",
+        );
+        assert!(!has_expected_content_type(&with_parameters));
+
+        let missing = request_with_headers("Content-Length: 33\r\n");
+        assert!(!has_expected_content_type(&missing));
     }
 }

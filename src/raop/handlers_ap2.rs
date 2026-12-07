@@ -1349,7 +1349,7 @@ mod tests {
             #[cfg(feature = "video")]
             eiv: None,
             #[cfg(feature = "hls")]
-            hls_state: std::sync::Arc::new(std::sync::Mutex::new(crate::raop::hls::HlsState::new())),
+            hls_state: crate::raop::hls::HlsState::new(),
         }
     }
 
@@ -1591,6 +1591,54 @@ mod tests {
     }
 
     #[test]
+    fn handle_flush_buffered_defaults_to_zero_range_when_keys_missing() {
+        let mut conn = test_connection();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        conn.playout_cmd = Some(tx);
+
+        let mut body = Vec::new();
+        plist::to_writer_binary(&mut body, &plist::Value::Dictionary(plist::Dictionary::new()))
+            .unwrap();
+        let req = request_with_body(
+            "POST",
+            "/flushbuffered",
+            &body,
+            Some("application/x-apple-binary-plist"),
+        );
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        assert!(handle_flush_buffered(&mut conn, &req, &mut resp).is_none());
+
+        let cmd = rx.try_recv().expect("flush command should be sent");
+        match cmd {
+            crate::raop::buffered_audio::PlayoutCommand::Flush {
+                from_seq,
+                until_seq,
+            } => {
+                assert_eq!(from_seq, 0);
+                assert_eq!(until_seq, 0);
+            }
+            other => panic!("unexpected playout command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn handle_set_rate_anchor_time_invalid_plist_does_not_send_command() {
+        let mut conn = test_connection();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        conn.playout_cmd = Some(tx);
+
+        let req = request_with_body(
+            "POST",
+            "/setrateanchorti",
+            b"not-a-plist",
+            Some("application/x-apple-binary-plist"),
+        );
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        assert!(handle_set_rate_anchor_time(&mut conn, &req, &mut resp).is_none());
+        assert!(rx.try_recv().is_err(), "invalid payload must not queue commands");
+    }
+
+    #[test]
     fn handle_setup_rejects_invalid_plist_and_disconnects() {
         let mut conn = test_connection();
         let req = request_with_body("SETUP", "*", b"not-a-plist", Some("application/x-apple-binary-plist"));
@@ -1710,6 +1758,38 @@ mod tests {
             .expect("first stream dictionary");
         assert_eq!(s0.get("streamID").and_then(|v| v.as_signed_integer()), Some(1));
         assert!(s0.get("dataPort").is_none());
+        assert!(
+            s0.get("controlPort")
+                .and_then(|v| v.as_unsigned_integer())
+                .unwrap_or(0)
+                > 0
+        );
+    }
+
+    #[test]
+    fn setup_streams_unknown_type_is_acknowledged_with_type_and_control_port() {
+        let mut conn = test_connection();
+        let mut stream = plist::Dictionary::new();
+        stream.insert("type".into(), plist::Value::Integer(120_i64.into()));
+
+        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)])
+            .expect("unknown stream type should be acknowledged");
+        let streams = resp
+            .get("streams")
+            .and_then(|v| v.as_array())
+            .expect("streams array");
+        let s0 = streams
+            .first()
+            .and_then(|v| v.as_dictionary())
+            .expect("first stream dictionary");
+        assert_eq!(s0.get("type").and_then(|v| v.as_signed_integer()), Some(120));
+        assert!(s0.get("dataPort").is_none());
+        assert!(
+            s0.get("controlPort")
+                .and_then(|v| v.as_unsigned_integer())
+                .unwrap_or(0)
+                > 0
+        );
     }
 
     #[test]

@@ -355,7 +355,7 @@ fn parse_rtp_info_seq(rtp_info: &str) -> Option<i32> {
         let Some((key, value)) = token.split_once('=') else {
             continue;
         };
-        if key.eq_ignore_ascii_case("seq") {
+        if key.trim().eq_ignore_ascii_case("seq") {
             let seq = value.trim().parse::<i32>().ok()?;
             if seq >= 0 {
                 return Some(seq);
@@ -414,5 +414,26 @@ mod tests {
         assert_eq!(parse_rtp_info_seq("seq="), None);
         assert_eq!(parse_rtp_info_seq("seq=abc"), None);
         assert_eq!(parse_rtp_info_seq("seq=-1"), None);
+    }
+
+    #[test]
+    fn parse_rtp_info_seq_is_case_insensitive_and_trims_whitespace() {
+        assert_eq!(parse_rtp_info_seq("SEQ = 42"), Some(42));
+        assert_eq!(parse_rtp_info_seq("foo=1; SeQ= 7 ;bar=2"), Some(7));
+    }
+
+    #[test]
+    fn parse_rtp_info_seq_rejects_header_when_first_seq_is_malformed() {
+        assert_eq!(parse_rtp_info_seq("seq=abc;seq=44"), None);
+        assert_eq!(parse_rtp_info_seq("seq=-3,seq=9"), None);
+    }
+
+    #[test]
+    fn new_response_sets_cseq_and_server_headers() {
+        let response = new_response(200, "OK", "19");
+        let wire = String::from_utf8(response.get_data().to_vec()).expect("ascii RTSP response");
+        assert!(wire.contains("RTSP/1.0 200 OK"));
+        assert!(wire.contains("CSeq: 19"));
+        assert!(wire.contains("Server: AirTunes/105.1"));
     }
 }

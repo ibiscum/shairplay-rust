@@ -383,6 +383,30 @@ mod tests {
 
     #[cfg(feature = "ap2")]
     #[test]
+    fn memory_pairing_store_overwrites_existing_key() {
+        let store = MemoryPairingStore::default();
+        store.put("dev1", [1u8; 32]);
+        store.put("dev1", [2u8; 32]);
+        assert_eq!(store.get("dev1"), Some([2u8; 32]));
+        assert!(store.has_any_pairing());
+    }
+
+    #[cfg(feature = "ap2")]
+    #[test]
+    fn memory_pairing_store_remove_unknown_preserves_other_entries_and_identity() {
+        let store = MemoryPairingStore::default();
+        store.put("dev1", [3u8; 32]);
+        store.save_identity([9u8; 32]);
+
+        store.remove("missing-device");
+
+        assert_eq!(store.get("dev1"), Some([3u8; 32]));
+        assert!(store.has_any_pairing());
+        assert_eq!(store.load_identity(), Some([9u8; 32]));
+    }
+
+    #[cfg(feature = "ap2")]
+    #[test]
     fn airplay_mode_default_is_ap2() {
         assert_eq!(AirPlayMode::default(), AirPlayMode::AirPlay2);
     }

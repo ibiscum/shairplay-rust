@@ -523,4 +523,47 @@ mod tests {
         assert_eq!(buf.first_seqnum, 1234);
         assert_eq!(buf.last_seqnum, 1234);
     }
+
+    #[test]
+    fn dequeue_waits_for_missing_packet_until_no_resend_or_full_window() {
+        let mut buf = RaopBuffer::new_unencrypted("96 L16/44100/2", "").unwrap();
+        assert_eq!(buf.queue(&pcm_packet(10, 1000, -1000), true), 1);
+        assert_eq!(buf.queue(&pcm_packet(12, 2000, -2000), true), 1);
+
+        let first = buf.dequeue(false).unwrap();
+        assert_eq!(first.len(), 2);
+
+        // Packet 11 is missing and window is not full: wait for retransmit.
+        assert!(buf.dequeue(false).is_none());
+
+        // With no_resend, missing packet 11 is replaced by silence.
+        let silent = buf.dequeue(true).unwrap();
+        assert_eq!(silent.len(), 2);
+        assert!(silent.iter().all(|sample| *sample == 0.0));
+
+        let third = buf.dequeue(false).unwrap();
+        assert_eq!(third.len(), 2);
+        assert!(buf.dequeue(false).is_none());
+    }
+
+    #[test]
+    fn stale_packet_is_dropped_after_window_advances() {
+        let mut buf = RaopBuffer::new_unencrypted("96 L16/44100/2", "").unwrap();
+        assert_eq!(buf.queue(&pcm_packet(10, 1000, -1000), true), 1);
+        assert_eq!(buf.dequeue(true).unwrap().len(), 2);
+
+        // Window already advanced to 11; older packet is stale.
+        assert_eq!(buf.queue(&pcm_packet(9, 500, -500), true), 0);
+    }
+
+    #[test]
+    fn flush_with_invalid_next_seq_empties_the_buffer() {
+        let mut buf = RaopBuffer::new_unencrypted("96 L16/44100/2", "").unwrap();
+        assert_eq!(buf.queue(&pcm_packet(10, 1000, -1000), true), 1);
+        assert!(buf.dequeue(true).is_some());
+
+        buf.flush(-1);
+        assert!(buf.is_empty);
+        assert!(buf.dequeue(true).is_none());
+    }
 }

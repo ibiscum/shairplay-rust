@@ -187,6 +187,40 @@ mod tests {
     }
 
     #[test]
+    fn clear_session_is_idempotent_and_clears_session_id_without_session() {
+        let state = HlsState::new();
+        let stop_count = Arc::new(AtomicUsize::new(0));
+
+        {
+            let mut s = state.lock().unwrap();
+            s.session_id = Some("orphaned-session-id".into());
+            s.clear_session();
+            assert!(s.session.is_none());
+            assert!(s.session_id.is_none());
+            s.clear_session();
+        }
+
+        assert_eq!(stop_count.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn replace_session_allows_missing_session_id_and_preserves_new_session() {
+        let state = HlsState::new();
+        let stop_count = Arc::new(AtomicUsize::new(0));
+
+        {
+            let mut s = state.lock().unwrap();
+            s.replace_session(mock_session(stop_count.clone()), Some("first".into()));
+            s.replace_session(mock_session(stop_count.clone()), None);
+            assert!(s.session.is_some());
+            assert!(s.session_id.is_none());
+            assert_eq!(s.session.as_ref().unwrap().rate(), 1.0);
+        }
+
+        assert_eq!(stop_count.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
     fn dropping_state_stops_active_session() {
         let stop_count = Arc::new(AtomicUsize::new(0));
         let mut state = HlsState {

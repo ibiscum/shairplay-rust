@@ -145,6 +145,16 @@ mod tests {
     }
 
     #[test]
+    fn build_timing_response_rejects_non_timing_or_short_packets() {
+        let short = [0u8; 31];
+        assert!(build_timing_response(&short, 1, 2).is_none());
+
+        let mut wrong_type = [0u8; 32];
+        wrong_type[1] = 0x51;
+        assert!(build_timing_response(&wrong_type, 1, 2).is_none());
+    }
+
+    #[test]
     fn sender_allowed_requires_matching_ip_when_remote_known() {
         let remote: std::net::SocketAddr = "192.168.1.10:7010".parse().unwrap();
         let ok_same_ip: std::net::SocketAddr = "192.168.1.10:9000".parse().unwrap();
@@ -219,5 +229,27 @@ mod tests {
         }
 
         assert!(saw_response, "expected timing response packet");
+    }
+
+    #[tokio::test]
+    async fn spawn_ntp_responder_ignores_requests_from_unexpected_sender() {
+        let responder = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let responder_addr = responder.local_addr().unwrap();
+        let expected_remote = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let expected_remote_addr = expected_remote.local_addr().unwrap();
+        let unexpected_peer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+
+        spawn_ntp_responder(responder, expected_remote_addr);
+
+        let mut req = [0u8; 32];
+        req[0] = 0x80;
+        req[1] = 0x52;
+        req[24..28].copy_from_slice(&0xDEAD_BEEFu32.to_be_bytes());
+        req[28..32].copy_from_slice(&0xA1B2_C3D4u32.to_be_bytes());
+        unexpected_peer.send_to(&req, responder_addr).await.unwrap();
+
+        let mut buf = [0u8; 64];
+        let recv = timeout(Duration::from_millis(300), unexpected_peer.recv_from(&mut buf)).await;
+        assert!(recv.is_err(), "unexpected peer must not receive timing response");
     }
 }

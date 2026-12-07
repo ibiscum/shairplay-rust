@@ -342,4 +342,44 @@ mod tests {
         );
         assert!(ended.load(Ordering::SeqCst));
     }
+
+    #[tokio::test]
+    async fn process_forwards_non_payload_packet_without_cipher_mutation() {
+        let (key, iv) = deterministic_key_iv("55", "66");
+        let (server, mut client) = connected_tcp_pair().await;
+
+        let plist_payload = b"plist-packet-body".to_vec();
+        client
+            .write_all(&make_header(plist_payload.len() as u32, 5, 1234))
+            .await
+            .expect("write plist packet header");
+        client
+            .write_all(&plist_payload)
+            .await
+            .expect("write plist packet payload");
+        client.shutdown().await.expect("shutdown test client");
+
+        let packets = Arc::new(Mutex::new(Vec::new()));
+        let ended = Arc::new(AtomicBool::new(false));
+        let session = RecordingSession {
+            packets: Arc::clone(&packets),
+            ended: Arc::clone(&ended),
+        };
+
+        process(server, VideoCipher::new(&key, &iv), Box::new(session)).await;
+
+        let got = packets
+            .lock()
+            .expect("recording session mutex poisoned")
+            .clone();
+        assert_eq!(
+            got,
+            vec![RecordedPacket {
+                kind: PacketKind::Plist,
+                timestamp: 1234,
+                payload: plist_payload,
+            }]
+        );
+        assert!(ended.load(Ordering::SeqCst));
+    }
 }

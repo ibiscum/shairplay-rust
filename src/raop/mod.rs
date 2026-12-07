@@ -136,6 +136,17 @@ mod tests {
     }
 
     #[test]
+    fn ip_addr_from_remote_parses_ipv6_max_value() {
+        let ip = ip_addr_from_remote(&[0xFF; 16]);
+        assert_eq!(
+            ip,
+            Some(std::net::IpAddr::V6(std::net::Ipv6Addr::new(
+                0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF
+            )))
+        );
+    }
+
+    #[test]
     fn ip_addr_from_remote_rejects_invalid_lengths() {
         assert_eq!(ip_addr_from_remote(&[]), None);
         assert_eq!(ip_addr_from_remote(&[127, 0, 0]), None);
@@ -157,5 +168,27 @@ mod tests {
         assert!(cmds.contains(&RemoteCommand::ToggleRepeat));
         assert!(cmds.contains(&RemoteCommand::Stop));
         assert_eq!(cmds.len(), 8);
+    }
+
+    #[test]
+    fn dacp_available_commands_has_stable_order_and_no_duplicates() {
+        let remote = DacpRemoteControl::new("deadbeef", "123456", &[127, 0, 0, 1]);
+        let cmds = remote.available_commands();
+        let expected = vec![
+            RemoteCommand::Play,
+            RemoteCommand::Pause,
+            RemoteCommand::NextTrack,
+            RemoteCommand::PreviousTrack,
+            RemoteCommand::SetVolume(0),
+            RemoteCommand::ToggleShuffle,
+            RemoteCommand::ToggleRepeat,
+            RemoteCommand::Stop,
+        ];
+        assert_eq!(cmds, expected);
+
+        for cmd in &cmds {
+            let count = cmds.iter().filter(|candidate| *candidate == cmd).count();
+            assert_eq!(count, 1, "duplicate command in available list: {cmd:?}");
+        }
     }
 }

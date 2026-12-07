@@ -87,3 +87,30 @@ pub use raop::{
     Ap1Codec, Ap1Encryption, AudioCodec, AudioFormat, AudioHandler, AudioSession, RaopServer,
     RaopServerBuilder, RemoteCommand, RemoteControl, TrackMetadata,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_reexports_are_usable_from_crate_root() {
+        let _codec = AudioCodec::Pcm;
+        let _format = AudioFormat {
+            codec: AudioCodec::Pcm,
+            bits: 32,
+            channels: 2,
+            sample_rate: 44_100,
+        };
+        let _cmd = RemoteCommand::Play;
+        let _bind = BindConfig::default();
+        let _service_info: Option<AirPlayServiceInfo> = None;
+        let _err: ShairplayError = error::ServerError::MaxClients(0).into();
+    }
+
+    #[cfg(feature = "ap2")]
+    #[test]
+    fn ap2_reexports_are_available() {
+        let _mode = AirPlayMode::AirPlay2;
+        let _store = MemoryPairingStore::default();
+    }
+}

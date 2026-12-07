@@ -1056,6 +1056,62 @@ mod tests {
     }
 
     #[test]
+    fn apply_playout_command_set_rate_pause_and_empty_resume_behavior() {
+        let mut s = fresh_state();
+        s.rate = 1;
+        s.anchor_local_ns = 999;
+
+        let keep = apply_playout_command(
+            &mut s,
+            PlayoutCommand::SetRate {
+                anchor_rtp: 777,
+                anchor_time_ns: 123,
+                rate: 0,
+            },
+            || 555,
+        );
+        assert!(keep);
+        assert_eq!(s.rate, 0);
+        // Pause should not rewrite local anchor timing.
+        assert_eq!(s.anchor_local_ns, 999);
+
+        // Resume with an empty buffer should honor the caller-provided anchor RTP.
+        let keep = apply_playout_command(
+            &mut s,
+            PlayoutCommand::SetRate {
+                anchor_rtp: 777,
+                anchor_time_ns: 321,
+                rate: 1,
+            },
+            || 111,
+        );
+        assert!(keep);
+        assert_eq!(s.rate, 1);
+        assert_eq!(s.anchor_rtp, 777);
+        assert_eq!(s.anchor_local_ns, 111);
+    }
+
+    #[test]
+    fn apply_playout_command_flush_sets_pending_even_without_matching_frames() {
+        let mut s = fresh_state();
+        s.buffer.insert(100, make_buffered_frame(vec![0.1]));
+        s.buffer.insert(200, make_buffered_frame(vec![0.2]));
+
+        let keep = apply_playout_command(
+            &mut s,
+            PlayoutCommand::Flush {
+                from_seq: 300,
+                until_seq: 400,
+            },
+            now_ns,
+        );
+        assert!(keep);
+        assert!(s.flush_pending);
+        assert!(s.buffer.contains_key(&100));
+        assert!(s.buffer.contains_key(&200));
+    }
+
+    #[test]
     fn delivery_loop_initializes_session_and_processes_ready_frames_and_flush() {
         let state = Arc::new((Mutex::new(fresh_state()), Condvar::new()));
         let init_calls = Arc::new(AtomicUsize::new(0));

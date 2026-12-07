@@ -482,6 +482,58 @@ mod tests {
     }
 
     #[test]
+    fn play_defaults_start_position_to_zero_when_missing() {
+        let handler = Arc::new(MockHlsHandler {
+            initial_state: PlaybackState::default(),
+            ..Default::default()
+        });
+        let mut conn = test_connection(Some(handler.clone()));
+
+        let mut dict = plist::Dictionary::new();
+        dict.insert(
+            "Content-Location".into(),
+            plist::Value::String("https://example.com/audio.m3u8".into()),
+        );
+        let mut body = Vec::new();
+        plist::to_writer_xml(&mut body, &plist::Value::Dictionary(dict)).unwrap();
+
+        let req = request_with_body("POST", "/play", &body, "");
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        assert!(handle_play(&mut conn, &req, &mut resp).is_none());
+
+        let calls = handler.play_calls.lock().expect("play calls mutex poisoned");
+        assert_eq!(
+            calls.as_slice(),
+            &[("https://example.com/audio.m3u8".into(), 0.0)]
+        );
+        drop(calls);
+
+        let state = conn.hls_state.lock().expect("hls state mutex poisoned");
+        assert!(state.session.is_some());
+        assert!(state.session_id.is_none());
+    }
+
+    #[test]
+    fn play_without_hls_handler_does_not_install_session() {
+        let mut conn = test_connection(None);
+        let mut dict = plist::Dictionary::new();
+        dict.insert(
+            "Content-Location".into(),
+            plist::Value::String("https://example.com/live.m3u8".into()),
+        );
+        let mut body = Vec::new();
+        plist::to_writer_xml(&mut body, &plist::Value::Dictionary(dict)).unwrap();
+
+        let req = request_with_body("POST", "/play", &body, "");
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        assert!(handle_play(&mut conn, &req, &mut resp).is_none());
+
+        let state = conn.hls_state.lock().expect("hls state mutex poisoned");
+        assert!(state.session.is_none());
+        assert!(state.session_id.is_none());
+    }
+
+    #[test]
     fn playback_info_scrub_rate_and_stop_follow_session_state() {
         let mut conn = test_connection(None);
         let state = Arc::new(Mutex::new(PlaybackState {
@@ -543,5 +595,39 @@ mod tests {
         let hls = conn.hls_state.lock().expect("hls state mutex poisoned");
         assert!(hls.session.is_none());
         assert!(hls.session_id.is_none());
+    }
+
+    #[test]
+    fn playback_info_clamps_loaded_range_when_position_exceeds_duration() {
+        let mut conn = test_connection(None);
+        {
+            let mut hls = conn.hls_state.lock().expect("hls state mutex poisoned");
+            hls.replace_session(
+                Box::new(MockHlsSession {
+                    state: Arc::new(Mutex::new(PlaybackState {
+                        duration: 5.0,
+                        position: 9.0,
+                        rate: 1.0,
+                        ready: true,
+                        stop_calls: 0,
+                    })),
+                }),
+                None,
+            );
+        }
+
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+        let req = request_no_body("GET", "/playback-info");
+        let body = handle_playback_info(&mut conn, &req, &mut resp).expect("playback-info body");
+        let plist: plist::Value = plist::from_bytes(&body).expect("valid plist xml");
+        let dict = plist.as_dictionary().expect("plist dictionary");
+        let loaded = dict
+            .get("loadedTimeRanges")
+            .and_then(|v| v.as_array())
+            .and_then(|v| v.first())
+            .and_then(|v| v.as_dictionary())
+            .expect("loaded range dictionary");
+        assert_eq!(loaded.get("start").and_then(|v| v.as_real()), Some(9.0));
+        assert_eq!(loaded.get("duration").and_then(|v| v.as_real()), Some(0.0));
     }
 }

@@ -493,6 +493,32 @@ mod tests {
         assert!(remote_addr_bytes("not-an-ip").is_empty());
     }
 
+    #[test]
+    fn remote_addr_bytes_accepts_ipv4_mapped_ipv6() {
+        let mapped = "::ffff:192.168.1.10".parse::<std::net::Ipv6Addr>().unwrap();
+        assert_eq!(
+            remote_addr_bytes("::ffff:192.168.1.10"),
+            mapped.octets().to_vec()
+        );
+    }
+
+    #[test]
+    fn rtp_bind_addr_respects_ipv6_link_local_boundaries() {
+        let ll_start: IpAddr = "fe80::1".parse().unwrap();
+        let ll_end: IpAddr = "febf::1".parse().unwrap();
+        let non_link_local: IpAddr = "fec0::1".parse().unwrap();
+
+        assert_eq!(
+            rtp_bind_addr(ll_start),
+            IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+        );
+        assert_eq!(
+            rtp_bind_addr(ll_end),
+            IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+        );
+        assert_eq!(rtp_bind_addr(non_link_local), non_link_local);
+    }
+
     #[tokio::test]
     async fn rtp_session_udp_start_and_flush_stop() {
         let handler: Arc<dyn AudioHandler> = Arc::new(NoopHandler);
