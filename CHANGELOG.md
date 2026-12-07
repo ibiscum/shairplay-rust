@@ -5,6 +5,7 @@
 ### Bug Fixes
 
 * **deps:** pin AP2 `hkdf` to the digest-0.10-compatible line to restore `--features ap2` builds
+* **deps:** update `fuzz/Cargo.lock` to `rsa` 0.10.0 for Dependabot security remediation
 * **codec:** enforce ALAC profile/config bounds and reject invalid frame channel/sample declarations
 * **codec:** harden resampler/mixdown channel validation and document partial-chunk buffering behavior
 * **crypto:** clarify AES-CTR module scope and add counter-carry/empty-input regression tests
