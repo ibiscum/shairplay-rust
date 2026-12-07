@@ -10,7 +10,7 @@ fuzz_target!(|data: &[u8]| {
         let mut fragmented_result = Ok(());
         for chunk in data.chunks(chunk_size) {
             fragmented_result = fragmented.add_data(chunk);
-            if fragmented_result.is_err() || fragmented.is_complete() {
+            if fragmented_result.is_err() {
                 break;
             }
         }

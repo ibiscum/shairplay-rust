@@ -243,3 +243,63 @@ pub fn run_window(frame: Arc<Mutex<FrameBuffer>>) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{length_to_annexb, parse_avcc};
+
+    #[test]
+    fn parse_avcc_extracts_sps_and_pps_annexb_units() {
+        let avcc = [
+            1, 0x64, 0, 0x1f, 0xff, // header
+            0xe1, // one SPS
+            0x00, 0x03, 0x67, 0x64, 0x00, // SPS bytes
+            0x01, // one PPS
+            0x00, 0x02, 0x68, 0xee, // PPS bytes
+        ];
+        let out = parse_avcc(&avcc);
+        assert_eq!(
+            out,
+            vec![
+                0, 0, 0, 1, 0x67, 0x64, 0x00, //
+                0, 0, 0, 1, 0x68, 0xee
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_avcc_stops_on_truncated_nal_length() {
+        let truncated = [
+            1, 0x64, 0, 0x1f, 0xff, // header
+            0xe1, // one SPS
+            0x00, 0x05, 0x67, 0x64, // claims 5 bytes, only 2 present
+        ];
+        assert!(parse_avcc(&truncated).is_empty());
+    }
+
+    #[test]
+    fn length_to_annexb_converts_multiple_nals() {
+        let payload = [
+            0, 0, 0, 2, 0x65, 0x88, //
+            0, 0, 0, 3, 0x61, 0x00, 0x0a,
+        ];
+        let out = length_to_annexb(&payload);
+        assert_eq!(
+            out,
+            vec![
+                0, 0, 0, 1, 0x65, 0x88, //
+                0, 0, 0, 1, 0x61, 0x00, 0x0a
+            ]
+        );
+    }
+
+    #[test]
+    fn length_to_annexb_ignores_trailing_truncated_unit() {
+        let payload = [
+            0, 0, 0, 2, 0x65, 0x88, //
+            0, 0, 0, 4, 0x61, 0x00, // truncated second NAL
+        ];
+        let out = length_to_annexb(&payload);
+        assert_eq!(out, vec![0, 0, 0, 1, 0x65, 0x88]);
+    }
+}

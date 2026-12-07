@@ -371,6 +371,63 @@ impl Drop for Session {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{AudioRing, ExampleResampler, PersistState};
+    use std::path::PathBuf;
+
+    fn temp_state_path() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "shairplay-player-state-{}-{}.json",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock before epoch")
+                .as_nanos()
+        ))
+    }
+
+    #[test]
+    fn resampler_new_returns_none_for_equal_rates() {
+        assert!(ExampleResampler::new(44_100, 44_100, 2).is_none());
+    }
+
+    #[test]
+    fn audio_ring_returns_zero_when_empty_and_preserves_fifo() {
+        let mut ring = AudioRing::new();
+        assert_eq!(ring.pop_sample(), 0.0);
+        ring.push_samples(&[0.25, -0.5, 1.0]);
+        assert_eq!(ring.pop_sample(), 0.25);
+        assert_eq!(ring.pop_sample(), -0.5);
+        assert_eq!(ring.pop_sample(), 1.0);
+        assert_eq!(ring.pop_sample(), 0.0);
+    }
+
+    #[test]
+    fn persist_state_load_returns_default_for_invalid_json() {
+        let path = temp_state_path();
+        std::fs::write(&path, "{not-json").expect("write invalid json");
+        let state = PersistState::load(&path);
+        assert_eq!(state.mac, None);
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn persist_state_save_and_load_round_trip_mac() {
+        let path = temp_state_path();
+        let state = PersistState {
+            mac: Some([0x02, 0x11, 0x22, 0x33, 0x44, 0x55]),
+            ..PersistState::default()
+        };
+        state.save(&path);
+
+        let loaded = PersistState::load(&path);
+        assert_eq!(loaded.mac, state.mac);
+
+        let _ = std::fs::remove_file(path);
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()

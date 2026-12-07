@@ -58,6 +58,12 @@
 * **integration/auth_setup/enabled:** strengthen strict-target routing regressions by asserting non-matching `/auth-setup` variants never initialize audio sessions while normal `OPTIONS` handling remains intact
 * **integration/auth_setup/enabled:** add helper-level framing regression coverage for RTSP wire construction (`CSeq`, header terminator, and exact body preservation) to guard probe-request serialization invariants
 * **tests/unit_tests:** add HTTP parser regression coverage ensuring requests remain incomplete until the full declared `Content-Length` body is received across incremental reads
+* **fuzz/http:** fix fragmentation-equivalence fuzz invariant by continuing chunked feeding after first completion and stopping only on parse errors, aligning fragmented-input semantics with whole-buffer parsing
+* **fuzz/plist:** harden plist fuzz harness against adversarial stack-overflow cases by replacing recursive traversal with iterative walking and rejecting excessively deep ASCII plist nesting before parse
+* **fuzz/rtp:** broaden RTP fuzz coverage to exercise both ALAC+AES and PCM paths, sequence/no-sequence queueing, and resend/non-resend dequeue behavior while asserting finite sample output invariants
+* **fuzz/sdp:** harden SDP fuzz invariants by asserting parse stability across equivalent newline normalizations and by also exercising parser behavior on lossy-decoded non-UTF8 inputs
+* **examples/player:** add focused unit regressions for sample-rate no-op resampler initialization, audio-ring FIFO/underflow behavior, and persisted-state load/save fallback semantics
+* **examples/player/video:** add parser regressions for AvcC SPS/PPS extraction and length-prefixed NAL→AnnexB conversion, including truncated-input handling
 * **tests:** make all-features unit tests deterministic without external RSA env vars and clear manifest hygiene warnings
 
 ## [0.10.0](https://github.com/metaneutrons/shairplay-rust/compare/v0.9.1...v0.10.0) (2026-09-06)
