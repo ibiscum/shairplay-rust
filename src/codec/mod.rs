@@ -35,7 +35,7 @@ mod tests {
     #[test]
     fn aac_module_is_accessible_when_feature_enabled() {
         let ssrc = super::aac::AudioSsrc::from_u32(0x1600_0000);
-        assert_eq!(ssrc.sample_rate(), 44_100);
-        assert_eq!(ssrc.channels(), 2);
+        assert_eq!(ssrc.sample_rate(), Some(44_100));
+        assert_eq!(ssrc.channels(), Some(2));
     }
 }

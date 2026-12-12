@@ -68,12 +68,12 @@ fn policy_runs_once_before_coalesced_body_allocation() {
     let mut request = HttpRequest::new();
     let result = request.add_data_with_body_limit(&wire, |headers| {
         assert!(headers.headers_complete());
-        assert!(headers.buffer.is_empty());
+        assert_eq!(headers.buffer.len(), 0);
         assert!(headers.data().is_none());
         Ok(33)
     });
     assert!(result.is_err());
-    assert!(request.buffer.is_empty());
+    assert_eq!(request.buffer.len(), 0);
     assert!(request.buffer.capacity() <= MAX_HEADER_BYTES);
 
     let mut request = HttpRequest::new();
@@ -113,7 +113,7 @@ fn policy_failure_latches_and_blocks_followup_data() {
     assert!(first.is_err());
     assert!(!request.is_complete());
     assert!(request.data().is_none());
-    assert!(request.take_leftover().is_empty());
+    assert_eq!(request.take_leftover().len(), 0);
 
     // The parser must stay latched in failure state and reject new input.
     let second = request.add_data_with_body_limit(b"OPTIONS * RTSP/1.0\r\n\r\n", |_| {
@@ -133,7 +133,7 @@ fn preserves_pipelined_bytes_and_takes_them_once() {
     request.add_data_with_body_limit(&wire, |_| Ok(3)).unwrap();
     assert_eq!(request.data(), Some(b"abc".as_slice()));
     assert_eq!(request.take_leftover(), next);
-    assert!(request.take_leftover().is_empty());
+    assert_eq!(request.take_leftover().len(), 0);
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn bytes_after_completion_are_retained_as_leftover() {
 
     request.add_data(b"OPTIONS * RTSP/1.0\r\n\r\n").unwrap();
     assert_eq!(request.take_leftover(), b"OPTIONS * RTSP/1.0\r\n\r\n");
-    assert!(request.take_leftover().is_empty());
+    assert_eq!(request.take_leftover().len(), 0);
 }
 
 #[test]

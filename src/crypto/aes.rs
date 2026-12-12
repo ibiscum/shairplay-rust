@@ -88,7 +88,7 @@ mod tests {
         let mut ctr = AesCtr::new(&key, &nonce);
         let mut data = Vec::<u8>::new();
         ctr.encrypt(&mut data);
-        assert!(data.is_empty());
+        assert_eq!(data.len(), 0);
         assert_eq!(ctr.available, 0);
     }
 

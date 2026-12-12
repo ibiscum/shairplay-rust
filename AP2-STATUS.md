@@ -4,7 +4,7 @@ Related status docs:
 - [AP1-STATUS.md](AP1-STATUS.md) for classic AirPlay (RAOP) implementation/parity.
 - [README.md](README.md#implementation-status) for the top-level status index.
 
-## Complete
+## Implemented (with explicit caveats)
 
 | Feature | Stream Type | Details |
 |---------|-------------|---------|
@@ -223,13 +223,15 @@ legacy features for HLS. The `hls` feature implies `video` (legacy features)
 as a safe default. Decoupling `hls` from `video` to test with AP2 features
 is a potential future experiment.
 
-## Known Issues (Resolved)
+## Known Issues (Resolved or environment-dependent)
 
-### AP2 audio connect 5–11s → ~0.5s — FULLY RESOLVED ✅
+### AP2 audio connect 5–11s → ~0.5s — RESOLVED WHEN PTP SINK BIND SUCCEEDS ✅
 
 Starting an AP2 audio session (and switching receivers mid-playback) took 5–11
 seconds versus near-instant on a real Apple TV. Root-caused to four independent
-causes, all fixed:
+causes. The code-path fixes are in place; the PTP-bind part is environment-
+dependent (privileges/capabilities), so degraded environments can still observe
+the slower behavior:
 
 1. **PTP ICMP stall.** Nothing bound the PTP ports, so every timing packet from
    the sender drew an ICMP port-unreachable and the sender backed off. Fixed by

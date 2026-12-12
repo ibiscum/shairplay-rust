@@ -70,6 +70,7 @@ impl Default for Ap1Advertisement {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod ap1_advertisement_tests {
     use super::*;
 

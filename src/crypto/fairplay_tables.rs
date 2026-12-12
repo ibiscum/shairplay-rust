@@ -5271,17 +5271,17 @@ mod tests {
 
     #[test]
     fn md5_shift_schedule_matches_round_pattern() {
-        for chunk in MD5_SHIFT[..16].chunks_exact(4) {
-            assert_eq!(chunk, [7, 12, 17, 22]);
+        for chunk in MD5_SHIFT[..16].as_chunks::<4>().0 {
+            assert_eq!(*chunk, [7, 12, 17, 22]);
         }
-        for chunk in MD5_SHIFT[16..32].chunks_exact(4) {
-            assert_eq!(chunk, [5, 9, 14, 20]);
+        for chunk in MD5_SHIFT[16..32].as_chunks::<4>().0 {
+            assert_eq!(*chunk, [5, 9, 14, 20]);
         }
-        for chunk in MD5_SHIFT[32..48].chunks_exact(4) {
-            assert_eq!(chunk, [4, 11, 16, 23]);
+        for chunk in MD5_SHIFT[32..48].as_chunks::<4>().0 {
+            assert_eq!(*chunk, [4, 11, 16, 23]);
         }
-        for chunk in MD5_SHIFT[48..64].chunks_exact(4) {
-            assert_eq!(chunk, [6, 10, 15, 21]);
+        for chunk in MD5_SHIFT[48..64].as_chunks::<4>().0 {
+            assert_eq!(*chunk, [6, 10, 15, 21]);
         }
     }
 

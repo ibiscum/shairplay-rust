@@ -7,7 +7,10 @@
 * **deps:** pin AP2 `hkdf` to the digest-0.10-compatible line to restore `--features ap2` builds
 * **deps:** update `fuzz/Cargo.lock` to `rsa` 0.10.0 for Dependabot security remediation
 * **codec:** enforce ALAC profile/config bounds and reject invalid frame channel/sample declarations
+* **codec/alac:** reject compressed mono frames that would yield zero predictor sample width and prevent k=0 entropy paths from rewinding a non-consumed bit
+* **codec/aac:** reject ADTS channel config `0` and stop deriving fallback sample-rate/channel values for unknown SSRC formats
 * **codec:** harden resampler/mixdown channel validation and document partial-chunk buffering behavior
+* **codec/resample:** drop non-frame-aligned input tails, treat zero output channels as empty output, and log/drop failed resampler chunks instead of stalling silently
 * **crypto:** clarify AES-CTR module scope and add counter-carry/empty-input regression tests
 * **crypto:** harden ChaCha transport framing/counter handling and classify AP2 transport crypto errors explicitly
 * **crypto:** document FairPlay garble helper quirks and pin helper edge semantics with regression tests
@@ -25,9 +28,17 @@
 * **proto/http:** add parser/response regression tests for one-shot policy invocation timing and `Content-Length` emission semantics for empty vs non-empty bodies
 * **proto/http:** add zero-length `Content-Length` regression coverage to ensure immediate completion and correct pipelined-byte retention
 * **proto/digest:** expand digest-auth regression coverage for required-parameter quoting, realm/nonce/uri mismatch rejection, and method-bound response validation
+* **proto/digest:** fix clippy `needless_borrows_for_generic_args` in nonce hashing
 * **proto/dmap:** add regression coverage for numeric track/disc parsing and duplicate-field precedence when malformed UTF-8 chunks follow valid metadata
 * **proto/sdp:** add regression coverage for first-value-wins session fields, malformed-line/empty-attribute handling, and colon-preserving attribute value parsing
+* **docs/release:** remove qualification-tag ambiguity by documenting prerelease-only test-tag format and clarify production release dispatch ownership (Release Please → `release.yml`)
+* **docs/purpose-flow:** align workspace map and scope references with the current repository layout by separating top-level AP1/AP2 status docs from `docs/` and listing all status-tracking locations consistently
+* **docs/protocol/auth-setup:** resolve a current-state contradiction by clarifying that today’s compatibility path returns `200` with empty body (historical 32-byte draft noted as obsolete), and refresh the review date
+* **docs/ap1-status:** fix verification anchors by separating AP1 RTP/retransmit ownership (`raop/rtp.rs`) from the AP1 timing responder implementation (`raop/ntp.rs`)
+* **docs/ap2-status:** remove wording contradictions by renaming the “Complete” section to caveat-aware implemented status and by marking AP2 connect-latency recovery as environment-dependent when PTP sink bind cannot be established
+* **docs/ci:** rewrite outdated CI guide to match current workflows (ci/codeql/dependabot-auto-merge), Dependabot-based dependency updates, lefthook usage, and actual local validation commands
 * **raop/audio_pipeline:** add AP2 ChaCha RTP decrypt regressions for minimum-length empty-payload frames and explicit AAD boundary behavior (RTP bytes 4..11)
+* **raop/audio_pipeline:** remove hard-coded ChaCha test keys to satisfy CodeQL hard-coded crypto-value checks
 * **raop/auth_setup:** clarify probe-policy vs content-type responsibilities with regressions for length-only body policy and strict octet-stream content-type matching
 * **raop/buffer:** expand RTP buffer regressions for resend-wait vs silence fallback, stale packet dropping after window advance, and invalid flush-target emptying behavior
 * **raop/buffered_audio:** add playout-command regressions for pause/resume anchor behavior and flush propagation when no buffered timestamps match the RTSP flush range
@@ -52,7 +63,9 @@
 * **error:** add top-level error regression coverage for `From` variant mapping and stable user-facing `Display` message composition across server/network/crypto error classes
 * **lib:** add crate-root API smoke regressions to pin core public re-exports (default + `ap2`) and catch accidental surface breakage early
 * **integration/auth_setup:** harden PipeWire-probe integration regressions by pinning optional-authorization header emission behavior and a fixed digest-auth response vector for `/auth-setup`
+* **integration/auth_setup:** satisfy clippy `assert_is_empty` lint in response-body assertions
 * **integration/auth_setup:** remove an unused feature-gated import in the baseline auth-setup suite to keep compatibility-feature integration builds warning-clean
+* **lint:** clear pre-existing clippy `-D warnings` blockers across digest/auth tests and helper test modules so `cargo clippy --all-targets` succeeds again
 * **integration/auth_setup/enabled/ap2:** extend paired-control-channel compatibility regression to assert `/auth-setup` rejection remains route-specific by validating encrypted `OPTIONS *` still succeeds after repeated encrypted `/auth-setup` 404 responses
 * **integration/auth_setup/enabled/playback:** tighten playback compatibility regression by asserting repeated `/auth-setup` probes during active AP1 playback emit no extra lifecycle or sample events
 * **integration/auth_setup/enabled:** strengthen strict-target routing regressions by asserting non-matching `/auth-setup` variants never initialize audio sessions while normal `OPTIONS` handling remains intact

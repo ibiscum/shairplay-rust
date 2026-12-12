@@ -42,6 +42,12 @@ pub fn decrypt_rtp_chacha(cipher: &ChaCha20Poly1305, packet: &[u8]) -> Option<Ve
 mod tests {
     use super::*;
     use chacha20poly1305::{KeyInit, aead::Aead, aead::Payload};
+    use rand::random;
+
+    fn test_cipher() -> ChaCha20Poly1305 {
+        let key = random::<[u8; 32]>();
+        ChaCha20Poly1305::new((&key).into())
+    }
 
     fn encrypt_frame(
         cipher: &ChaCha20Poly1305,
@@ -69,7 +75,7 @@ mod tests {
 
     #[test]
     fn decrypt_rtp_chacha_roundtrip() {
-        let cipher = ChaCha20Poly1305::new((&[7u8; 32]).into());
+        let cipher = test_cipher();
         let header = [0x80, 0x60, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3];
         let pkt = encrypt_frame(&cipher, header, [9u8; 8], b"alac payload bytes");
         assert_eq!(
@@ -80,7 +86,7 @@ mod tests {
 
     #[test]
     fn decrypt_rtp_chacha_rejects_short_and_tampered() {
-        let cipher = ChaCha20Poly1305::new((&[7u8; 32]).into());
+        let cipher = test_cipher();
         assert!(
             decrypt_rtp_chacha(
                 &cipher,
@@ -105,7 +111,7 @@ mod tests {
 
     #[test]
     fn decrypt_rtp_chacha_accepts_minimum_length_packet_with_empty_plaintext() {
-        let cipher = ChaCha20Poly1305::new((&[7u8; 32]).into());
+        let cipher = test_cipher();
         let header = [0x80, 0x60, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3];
         let pkt = encrypt_frame(&cipher, header, [1u8; 8], b"");
         assert_eq!(
@@ -117,7 +123,7 @@ mod tests {
 
     #[test]
     fn decrypt_rtp_chacha_authenticates_only_rtp_bytes_4_to_11_as_aad() {
-        let cipher = ChaCha20Poly1305::new((&[7u8; 32]).into());
+        let cipher = test_cipher();
         let header = [0x80, 0x60, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3];
         let mut pkt = encrypt_frame(&cipher, header, [9u8; 8], b"payload");
 

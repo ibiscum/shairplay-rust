@@ -28,7 +28,7 @@ mod tests {
         let mut ctr = super::aes::AesCtr::new(&[0u8; 16], &[0u8; 16]);
         let mut empty = Vec::new();
         ctr.encrypt(&mut empty);
-        assert!(empty.is_empty());
+        assert_eq!(empty.len(), 0);
 
         assert!(super::pairing::Pairing::generate().is_ok());
         let mut fp = super::fairplay::FairPlay::new();

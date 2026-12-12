@@ -144,6 +144,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[allow(clippy::items_after_test_module)]
 mod socket_tests {
     use super::socket_ip_bytes;
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};

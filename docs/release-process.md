@@ -40,7 +40,10 @@ cargo publish --workspace --locked --dry-run
 
 After the exact candidate commit passes PR CI, create a new qualification tag
 whose core equals the current manifest version and whose suffix is
-`repo-standard-test.N`. Check remote tags first; never reuse or move a test tag.
+`repo-standard-test.N` (for example `v0.10.1-repo-standard-test.1`).
+Qualification tags must be prereleases (`-...`), not build metadata (`+...`),
+because `verify-registry=true` is only allowed on non-publishing prerelease
+tests. Check remote tags first; never reuse or move a test tag.
 Creating it is an explicitly authorized, permanent public mutation, not a
 temporary cleanup operation.
 
@@ -60,8 +63,10 @@ change PR. A green ordinary CI run is not a substitute for a release run.
 
 ## Production qualification
 
-Release Please creates the production tag and draft; do not create either by
-hand. After merging the reviewed release PR, follow the exact dispatched run.
+Release Please creates the production tag and draft, then dispatches
+`release.yml`; do not create, edit, or manually dispatch production release
+tags by hand. After merging the reviewed release PR, follow the exact
+dispatched run.
 Success requires all production stages, a non-yanked Cargo index entry with the
 candidate checksum, matching public package bytes, and GitHub stable/latest
 pointing at that same release. Record this evidence with the release PR.

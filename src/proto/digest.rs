@@ -54,7 +54,7 @@ fn get_response(
 pub fn generate_nonce(len: usize) -> String {
     let bytes = rand::random::<[u8; 16]>();
     let mut h = Md5::new();
-    h.update(&bytes);
+    h.update(bytes);
     let hash: [u8; 16] = h.finalize().into();
     let hex = md5_to_hex(&hash);
     hex[..len.min(32)].to_string()

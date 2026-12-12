@@ -59,19 +59,21 @@ impl AudioSsrc {
     }
 
     /// Source sample rate for this format.
-    pub(crate) fn sample_rate(self) -> u32 {
+    pub(crate) fn sample_rate(self) -> Option<u32> {
         match self {
-            Self::Alac44100S16Stereo | Self::Aac44100F24Stereo => 44100,
-            _ => 48000,
+            Self::None => None,
+            Self::Alac44100S16Stereo | Self::Aac44100F24Stereo => Some(44_100),
+            _ => Some(48_000),
         }
     }
 
     /// Number of audio channels for this format.
-    pub(crate) fn channels(self) -> u8 {
+    pub(crate) fn channels(self) -> Option<u8> {
         match self {
-            Self::Aac48000F24Surround51 => 6,
-            Self::Aac48000F24Surround71 => 8,
-            _ => 2,
+            Self::None => None,
+            Self::Aac48000F24Surround51 => Some(6),
+            Self::Aac48000F24Surround71 => Some(8),
+            _ => Some(2),
         }
     }
 
@@ -87,11 +89,12 @@ impl AudioSsrc {
 
     /// ADTS channel configuration index for this format.
     #[allow(dead_code)]
-    pub(crate) fn adts_channel_config(self) -> u8 {
+    pub(crate) fn adts_channel_config(self) -> Option<u8> {
         match self {
-            Self::Aac48000F24Surround51 => 6,
-            Self::Aac48000F24Surround71 => 7,
-            _ => 2,
+            Self::None => None,
+            Self::Aac48000F24Surround51 => Some(6),
+            Self::Aac48000F24Surround71 => Some(7),
+            _ => Some(2),
         }
     }
 }
@@ -112,7 +115,7 @@ pub(crate) fn adts_header(packet_len: usize, rate: u32, channels: u8) -> Result<
             packet_len
         ));
     }
-    if channels > 7 {
+    if !(1..=7).contains(&channels) {
         return Err(format!(
             "ADTS channel configuration out of range: {}",
             channels
@@ -307,6 +310,12 @@ mod tests {
     }
 
     #[test]
+    fn adts_rejects_zero_channel_config() {
+        let err = adts_header(100, 44100, 0).expect_err("zero channel config should fail");
+        assert!(err.contains("channel configuration out of range"));
+    }
+
+    #[test]
     fn adts_rejects_oversized_frame() {
         let err = adts_header(8192, 44100, 2).expect_err("oversized frame should fail");
         assert!(err.contains("exceeds 13-bit limit"));
@@ -383,8 +392,8 @@ mod ssrc_tests {
                 AudioSsrc::None,
                 "SSRC 0x{val:08X} should be recognized"
             );
-            assert_eq!(ssrc.sample_rate(), sr, "SSRC 0x{val:08X} sample rate");
-            assert_eq!(ssrc.channels(), ch, "SSRC 0x{val:08X} channels");
+            assert_eq!(ssrc.sample_rate(), Some(sr), "SSRC 0x{val:08X} sample rate");
+            assert_eq!(ssrc.channels(), Some(ch), "SSRC 0x{val:08X} channels");
             assert_eq!(ssrc.is_aac(), is_aac, "SSRC 0x{val:08X} is_aac");
         }
     }
@@ -429,10 +438,24 @@ mod ssrc_tests {
     }
 
     #[test]
+    fn unknown_ssrc_has_no_derived_format() {
+        let unknown = AudioSsrc::None;
+        assert_eq!(unknown.sample_rate(), None);
+        assert_eq!(unknown.channels(), None);
+        assert_eq!(unknown.adts_channel_config(), None);
+    }
+
+    #[test]
     fn adts_channel_config() {
-        assert_eq!(AudioSsrc::Aac44100F24Stereo.adts_channel_config(), 2);
-        assert_eq!(AudioSsrc::Aac48000F24Surround51.adts_channel_config(), 6);
-        assert_eq!(AudioSsrc::Aac48000F24Surround71.adts_channel_config(), 7);
+        assert_eq!(AudioSsrc::Aac44100F24Stereo.adts_channel_config(), Some(2));
+        assert_eq!(
+            AudioSsrc::Aac48000F24Surround51.adts_channel_config(),
+            Some(6)
+        );
+        assert_eq!(
+            AudioSsrc::Aac48000F24Surround71.adts_channel_config(),
+            Some(7)
+        );
     }
 }
 

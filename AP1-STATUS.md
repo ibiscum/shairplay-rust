@@ -69,6 +69,7 @@ See the dedicated protocol evidence and constraints in
 - AP1 capability advertisement and defaults: `src/raop/config.rs`,
   `src/net/mdns.rs`, `src/raop/server.rs`
 - AP1 RTSP handlers and encryption negotiation: `src/raop/handlers_ap1.rs`
-- AP1 RTP transport, retransmit, and timing responder: `src/raop/rtp.rs`
+- AP1 RTP transport and retransmit: `src/raop/rtp.rs`
+- AP1 timing responder: `src/raop/ntp.rs`
 - DACP implementation: `src/dacp/mod.rs`
 - API and status claims: `README.md`

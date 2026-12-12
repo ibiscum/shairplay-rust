@@ -55,7 +55,7 @@ impl Response {
         assert_eq!(self.status, status);
         assert_eq!(self.header("CSeq"), Some(cseq));
         assert_eq!(self.header("Server"), Some("AirTunes/105.1"));
-        assert!(self.body.is_empty());
+        assert_eq!(self.body.len(), 0);
     }
 }
 

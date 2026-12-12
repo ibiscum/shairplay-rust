@@ -1,403 +1,193 @@
 # CI/CD and Development Workflow
 
-This document describes the CI/CD setup, linting rules, and development workflow for rmpd.
-
-## Table of Contents
-
-- [Continuous Integration](#continuous-integration)
-- [Linting and Formatting](#linting-and-formatting)
-- [Security Auditing](#security-auditing)
-- [Dependency Management](#dependency-management)
-- [Local Development](#local-development)
+This document describes the current CI/CD setup and local validation workflow for `shairplay-rust`.
 
 ## Continuous Integration
 
 ### GitHub Actions Workflows
 
-#### Main CI Workflow (`.github/workflows/ci.yml`)
+#### Main CI workflow (`.github/workflows/ci.yml`)
 
-Runs on every push to `main` and on pull requests:
+Triggers:
+- `pull_request`
+- `push` to `main`
+- manual `workflow_dispatch`
 
-**Jobs:**
+Jobs:
 
-1. **Check** - Fast feedback loop
-   - Code formatting check (`cargo fmt`)
-   - Clippy lints (`cargo clippy`)
-   - Documentation build (`cargo doc`)
+1. **quality** (`Format, Clippy, Licenses`)
+   - `cargo fmt --all -- --check`
+   - release verification script tests:
+     - `scripts/release/tests/verify-registry.sh`
+     - `scripts/release/tests/verify-metadata.sh`
+     - `scripts/release/tests/verify-candidate.sh`
+   - `cargo clippy` (default features, all features, and compat feature lane)
+   - `cargo deny check`
 
-2. **Test Suite** - Comprehensive testing
-   - Matrix: Ubuntu + macOS × stable + nightly Rust
-   - Unit tests (`cargo test`)
-   - Doc tests (`cargo test --doc`)
+2. **test** (`Tests (...)`)
+   - Matrix runners:
+     - `ubuntu-24.04`
+     - `ubuntu-24.04-arm`
+     - `macos-15-intel`
+     - `macos-15`
+   - `cargo nextest run --workspace --all-features --locked`
+   - dedicated auth-setup feature-combination lanes
+   - Linux x86_64 release-profile compatibility lane
+   - Linux x86_64 line-coverage gate (`cargo llvm-cov --fail-under-lines 70`)
 
-3. **Coverage** - Code coverage reporting
-   - Uses `cargo-llvm-cov` for coverage generation
-   - Uploads to Codecov (requires `CODECOV_TOKEN` secret)
+3. **documentation**
+   - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --locked --no-deps`
+   - `cargo test --workspace --all-features --locked --doc`
 
-4. **Lint Dependencies** - Unused dependency detection
-   - Uses `cargo-machete` to find unused dependencies
+4. **msrv**
+   - checks library build with Rust `1.94.0`
 
-5. **MSRV** - Minimum Supported Rust Version
-   - Ensures compatibility with Rust 1.75.0+
+5. **cross-check**
+   - `cargo check --lib --all-features --locked` for:
+     - `x86_64-unknown-linux-gnu`
+     - `x86_64-pc-windows-gnu`
 
-6. **Build** - Multi-platform builds
-   - Targets: x86_64/aarch64 for Linux and macOS
-   - Cross-compilation for ARM64
-   - Artifacts uploaded for each target
+6. **commit-hygiene** (PRs only)
+   - validates Conventional Commit PR title
+   - blocks banned automated-attribution strings in PR body and commits
 
-#### Security Workflow (`.github/workflows/security.yml`)
+7. **secrets**
+   - runs gitleaks scan
 
-Runs daily and on dependency changes:
+8. **ci-success**
+   - aggregator gate requiring all upstream jobs to succeed (or be skipped)
 
-**Jobs:**
+#### Code scanning workflow (`.github/workflows/codeql.yml`)
 
-1. **Security Audit** - CVE scanning
-   - Uses `cargo-audit` to check for known vulnerabilities
-   - Fails on any security advisories
+Runs CodeQL analysis on:
+- `push` to `main`
+- `pull_request` to `main`
+- weekly schedule
 
-2. **Cargo Deny** - License and security compliance
-   - Checks licenses, advisories, and bans
-   - Configured via `deny.toml`
+Current language matrix includes:
+- `rust`
+- `python`
 
-3. **Supply Chain** - Dependency verification
-   - Uses `cargo-vet` for supply chain security
-   - Currently runs in non-blocking mode
+#### Dependabot auto-merge workflow (`.github/workflows/dependabot-auto-merge.yml`)
+
+On Dependabot PRs only:
+- enables GitHub auto-merge for `semver-minor` and `semver-patch` updates.
 
 ### Required Secrets
 
-Configure these in GitHub repository settings:
-
-- `CODECOV_TOKEN` - Token for uploading coverage to Codecov (optional)
-
-## Linting and Formatting
-
-### Rustfmt (`rustfmt.toml`)
-
-Automatic code formatting with strict settings:
-
-```bash
-# Check formatting
-cargo fmt --all -- --check
-
-# Apply formatting
-cargo fmt --all
-```
-
-**Key settings:**
-- Max width: 100 characters
-- Group and reorder imports by `std` → `external` → `crate`
-- Force explicit ABI
-- Use field init shorthand
-- Trailing commas in vertical layouts
-
-### Clippy (`clippy.toml` + `.cargo/config.toml`)
-
-**Lint Groups Enabled:**
-- `clippy::all` - All standard lints
-- `clippy::pedantic` - Extra pedantic lints
-- `clippy::nursery` - Experimental lints
-- `clippy::cargo` - Cargo-specific lints
-
-**Carefully Selected Restriction Lints:**
-- No `unwrap()`, `expect()`, `panic!()`, `todo()`, `unimplemented!()`
-- No `dbg!()` macro in production code
-- No `print!()` or `println!()` (use `tracing` instead)
-- Prevent common performance pitfalls
-
-**Allowed Exceptions:**
-- `missing_errors_doc` - Error docs not required everywhere
-- `missing_panics_doc` - Panic docs not required everywhere
-- `module_name_repetitions` - Allow repetition in module names
-- Float casting lints - Too noisy for audio code
-
-```bash
-# Run clippy with all lints
-cargo lint  # Uses alias from .cargo/config.toml
-
-# Or manually
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-```
-
-### Custom Aliases
-
-Defined in `.cargo/config.toml`:
-
-```bash
-cargo lint          # Run clippy with strict settings
-cargo fmt-check     # Check formatting without applying
-cargo test-all      # Run all tests with all features
-cargo doc-check     # Build docs with warnings as errors
-```
-
-## Security Auditing
-
-### Cargo Audit
-
-Scans dependencies for known security vulnerabilities:
-
-```bash
-# Install
-cargo install cargo-audit
-
-# Run audit
-cargo audit
-
-# Deny warnings
-cargo audit --deny warnings
-```
-
-### Cargo Deny (`deny.toml`)
-
-Multi-purpose dependency checker:
-
-**Checks:**
-
-1. **Advisories** - Security vulnerabilities from RustSec
-2. **Licenses** - Only approved licenses allowed:
-   - MIT, Apache-2.0, BSD-{2,3}-Clause, ISC
-   - Zlib, 0BSD, CC0-1.0, Unlicense
-3. **Bans** - Forbidden crates and old versions
-4. **Sources** - Only trusted registries and git repos
-
-```bash
-# Install
-cargo install cargo-deny
-
-# Run all checks
-cargo deny check
-
-# Run specific check
-cargo deny check advisories
-cargo deny check licenses
-cargo deny check bans
-cargo deny check sources
-```
-
-### Cargo Vet
-
-Supply chain security for dependencies:
-
-```bash
-# Install
-cargo install cargo-vet
-
-# Initialize (first time)
-cargo vet init
-
-# Check dependencies
-cargo vet
-
-# Certify a dependency after review
-cargo vet certify <crate> <version>
-```
+No custom repository secrets are required for the main CI workflow.
+GitHub-provided tokens are used by CI, CodeQL, and Dependabot automation.
 
 ## Dependency Management
 
-### Renovate Bot (`.github/renovate.json`)
+This repository currently uses **Dependabot** (`.github/dependabot.yml`) for:
+- root Cargo dependencies
+- `fuzz/` Cargo dependencies
+- rust-toolchain updates
+- GitHub Actions updates
 
-Automated dependency updates with intelligent grouping:
+Patch/minor updates are grouped by ecosystem as configured in that file.
 
-**Features:**
-- Weekly updates (Monday before 6am)
-- Groups related dependencies together
-- Auto-merges minor/patch updates for dev dependencies
-- Separate PRs for major updates
-- High priority for security updates
-- Smart grouping:
-  - Async runtime (tokio, futures)
-  - Audio stack (symphonia, cpal, lofty)
-  - Database (rusqlite, tantivy)
-  - GitHub Actions
+## Linting and Formatting
 
-**Configuration:**
-- Dependency dashboard in GitHub Issues
-- Semantic commit messages
-- Vulnerability alerts enabled
-- Lock file maintenance enabled
+### Rustfmt
 
-### Dependabot
+```bash
+cargo fmt --all -- --check
+```
 
-**Disabled** - Using Renovate instead for better control and features.
+### Clippy
+
+Primary local command:
+
+```bash
+cargo lint
+```
+
+Equivalent direct invocation:
+
+```bash
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+```
+
+### Cargo aliases
+
+Defined in [`.cargo/config.toml`](/opt/data/shairplay-rust/.cargo/config.toml):
+- `cargo lint`
+- `cargo fmt-check`
+- `cargo test-all`
+- `cargo doc-check`
+
+## Security and Policy Checks
+
+### Cargo Deny
+
+```bash
+cargo install cargo-deny
+cargo deny check
+```
+
+### Gitleaks
+
+CI runs gitleaks in the `secrets` job.
+Local checks are also wired through lefthook scripts.
 
 ## Local Development
 
 ### Prerequisites
 
-Install required system dependencies:
-
-**Ubuntu/Debian:**
+**Ubuntu/Debian**
 ```bash
 sudo apt-get install libasound2-dev pkg-config
 ```
 
-**macOS:**
+**macOS**
 ```bash
 brew install pkg-config
 ```
 
-### Development Tools
-
-Install recommended Rust tools:
+### Recommended tools
 
 ```bash
-# Core tools (included in CI)
 rustup component add rustfmt clippy
-
-# Additional tools
-cargo install cargo-audit        # Security auditing
-cargo install cargo-deny         # License/security checking
-cargo install cargo-machete      # Find unused dependencies
-cargo install cargo-llvm-cov     # Code coverage
-cargo install cargo-vet          # Supply chain security
-cargo install cargo-watch        # Watch for changes
+cargo install cargo-nextest
+cargo install cargo-deny
+cargo install cargo-llvm-cov
 ```
 
-### Pre-commit Hooks
+### Git hooks
 
-Create `.git/hooks/pre-commit`:
+This repository uses **lefthook** (not manual `.git/hooks` scripts).
+
+Install and run:
 
 ```bash
-#!/bin/bash
-set -e
-
-echo "Running pre-commit checks..."
-
-# Check formatting
-echo "→ Checking formatting..."
-cargo fmt --all -- --check
-
-# Run clippy
-echo "→ Running clippy..."
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-# Run tests
-echo "→ Running tests..."
-cargo test --workspace --all-features
-
-echo "✓ All checks passed!"
+brew install lefthook gitleaks   # macOS example
+lefthook install
+lefthook run pre-push
 ```
 
-Make it executable:
-```bash
-chmod +x .git/hooks/pre-commit
-```
+Hook definitions live in [lefthook.yml](/opt/data/shairplay-rust/lefthook.yml).
 
-### Development Workflow
-
-1. **Create a branch:**
-   ```bash
-   git checkout -b feature/my-feature
-   ```
-
-2. **Make changes and test:**
-   ```bash
-   # Run tests continuously
-   cargo watch -x test
-
-   # Check formatting
-   cargo fmt
-
-   # Run lints
-   cargo lint
-   ```
-
-3. **Before committing:**
-   ```bash
-   # Format code
-   cargo fmt
-
-   # Check all lints
-   cargo clippy --workspace --all-targets --all-features
-
-   # Run all tests
-   cargo test-all
-
-   # Check docs
-   cargo doc-check
-   ```
-
-4. **Commit and push:**
-   ```bash
-   git add .
-   git commit -m "feat: add my feature"
-   git push origin feature/my-feature
-   ```
-
-5. **Create PR** - CI will run automatically
-
-### Quick Commands
+## Quick local CI simulation
 
 ```bash
-# Full local CI simulation
-cargo fmt && \
-cargo clippy --workspace --all-targets --all-features -- -D warnings && \
-cargo test --workspace --all-features && \
-cargo doc --workspace --no-deps --all-features
-
-# Security audit
-cargo audit && cargo deny check
-
-# Find unused dependencies
-cargo machete
-
-# Generate coverage
-cargo llvm-cov --workspace --all-features --html
+cargo fmt --all -- --check && \
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings && \
+cargo nextest run --workspace --all-features --locked && \
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --locked --no-deps
 ```
-
-### Suggested CI Strategy
-
-- Keep `cargo test --workspace --all-features` as the default required gate.
-- Run audio backend opt-in tests only on dedicated runners (manual job/nightly lane).
-- Prefer virtual-sink coverage in shared runners; reserve concrete hardware checks for hardware-attached hosts.
 
 ## Troubleshooting
 
-### Clippy Warnings
+### MSRV failures
 
-If clippy is too strict for a specific case, you can allow specific lints:
+CI MSRV is Rust `1.94.0`. If introducing newer language/library requirements:
+1. justify the bump,
+2. update CI configuration,
+3. update README/toolchain documentation.
 
-```rust
-// At function level
-#[allow(clippy::unwrap_used)]
-fn my_function() {
-    // Can use unwrap here
-}
+### Cross-target failures
 
-// At module level
-#![allow(clippy::missing_errors_doc)]
-
-// Inline
-let x = some_option.unwrap(); // #[allow(clippy::unwrap_used)]
-```
-
-**Note:** Use sparingly and only when justified!
-
-### MSRV Issues
-
-If a dependency requires a newer Rust version:
-
-1. Update MSRV in `.github/workflows/ci.yml`
-2. Document in README
-3. Consider if the dependency is essential
-
-### Cross-compilation Issues
-
-For ARM64 builds on Ubuntu:
-
-```bash
-# Install cross-compiler
-sudo apt-get install gcc-aarch64-linux-gnu
-
-# Set linker
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-
-# Build
-cargo build --target aarch64-unknown-linux-gnu
-```
-
-## Additional Resources
-
-- [Rust RFC 1444 - Clippy](https://rust-lang.github.io/rfcs/1444-union.html)
-- [Cargo Deny Book](https://embarkstudios.github.io/cargo-deny/)
-- [Renovate Documentation](https://docs.renovatebot.com/)
-- [GitHub Actions Documentation](https://docs.github.com/en/actions)
+The CI cross-check lane validates `--lib` for Linux and Windows GNU targets.
+If adding target-specific code paths, run local target checks before opening a PR.

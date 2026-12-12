@@ -1,6 +1,6 @@
 # `/auth-setup` Protocol Status
 
-Last reviewed: 2026-09-06
+Last reviewed: 2026-12-07
 
 This document describes receiver-side `POST /auth-setup` support and the
 evidence available for implementing it. No public Apple endpoint specification
@@ -162,13 +162,12 @@ treated as conformant.
 | PipeWire forced `auth_setup` | Opt-in acknowledgement satisfies the source-observed status check; real-sender playback and password-protected interoperability remain unqualified | Project/source-verified; live result unknown |
 | Apple/MFi sender interoperability | Not tested | Unknown |
 
-The draft implementation in
-[#44](https://github.com/metaneutrons/shairplay-rust/pull/44) returns only an
-ephemeral 32-byte X25519 public key. That is enough for the current PipeWire
-status-only check, but it is not the corroborated MFi-SAP response structure: it
-omits both lengths, the MFi certificate, and the encrypted signature. Its
-ephemeral private key is also discarded, so no shared secret can be used
-afterward. It must not be described or exposed as MFi authentication.
+Historical note: the early draft in
+[#44](https://github.com/metaneutrons/shairplay-rust/pull/44) returned an
+ephemeral 32-byte X25519 public key. The current compatibility contract and
+implementation do not do that; they return `200` with `Content-Length: 0`.
+Both variants are non-conformant for MFi-SAP because they omit the documented
+certificate/signature structure and must not be described as MFi authentication.
 
 ## Safe Implementation Boundaries
 

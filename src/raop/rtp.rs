@@ -490,7 +490,7 @@ mod tests {
             remote_addr_bytes("IP6 ::1"),
             std::net::Ipv6Addr::LOCALHOST.octets().to_vec()
         );
-        assert!(remote_addr_bytes("not-an-ip").is_empty());
+        assert_eq!(remote_addr_bytes("not-an-ip").len(), 0);
     }
 
     #[test]

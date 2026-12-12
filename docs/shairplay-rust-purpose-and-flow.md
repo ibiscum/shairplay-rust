@@ -16,11 +16,12 @@ Primary goals of this repository:
 Top-level areas and why they exist:
 
 - src/: Core library code.
-- docs/: Protocol notes, release process, and implementation status references.
+- docs/: Protocol notes and release process documentation.
 - tests/: Integration and unit coverage for end-to-end protocol behavior and core primitives.
 - examples/: Runnable sample applications (for example, local audio output player).
 - fuzz/: Fuzz targets for parser and transport robustness.
 - scripts/: Release verification and repo guardrail scripts.
+- AP1-STATUS.md / AP2-STATUS.md: top-level implementation status references.
 
 Key source modules under src/:
 
@@ -86,4 +87,4 @@ Suggested entry sequence for new contributors:
 
 - This repository is a receiver library, not a standalone product UI.
 - Consumer applications are responsible for final audio/video rendering, UX, and persistent app state.
-- AP2/video behavior evolves behind feature flags; status details are tracked in AP2-STATUS.md and docs/protocol/.
+- AP2/video behavior evolves behind feature flags; status details are tracked in AP1-STATUS.md, AP2-STATUS.md, and docs/protocol/.

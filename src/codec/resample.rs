@@ -53,7 +53,16 @@ impl StreamResampler {
     /// Any trailing partial chunk is retained internally and emitted once enough
     /// future samples arrive to form a full processing chunk.
     pub(crate) fn process(&mut self, interleaved: &[f32]) -> Vec<f32> {
-        self.pending.extend_from_slice(interleaved);
+        let aligned_len = interleaved.len() - (interleaved.len() % self.channels);
+        if aligned_len != interleaved.len() {
+            tracing::warn!(
+                channels = self.channels,
+                received = interleaved.len(),
+                kept = aligned_len,
+                "Dropping trailing non-frame-aligned samples before resampling"
+            );
+        }
+        self.pending.extend_from_slice(&interleaved[..aligned_len]);
 
         let samples_per_chunk = self.chunk_size * self.channels;
         let mut output = Vec::new();
@@ -78,7 +87,16 @@ impl StreamResampler {
                 self.chunk_size,
             ) {
                 Ok(i) => i,
-                Err(_) => break,
+                Err(err) => {
+                    tracing::warn!(
+                        ?err,
+                        channels = self.channels,
+                        chunk_size = self.chunk_size,
+                        "Resampler input adapter failed; dropping one chunk"
+                    );
+                    consumed += samples_per_chunk;
+                    continue;
+                }
             };
 
             match self.resampler.process(&input, None) {
@@ -89,7 +107,10 @@ impl StreamResampler {
                     }
                     consumed += samples_per_chunk;
                 }
-                Err(_) => break,
+                Err(err) => {
+                    tracing::warn!(?err, "Resampler processing failed; dropping one chunk");
+                    consumed += samples_per_chunk;
+                }
             }
         }
 
@@ -98,6 +119,11 @@ impl StreamResampler {
         }
 
         output
+    }
+
+    #[cfg(test)]
+    fn pending_len(&self) -> usize {
+        self.pending.len()
     }
 }
 
@@ -109,6 +135,9 @@ const DOWNMIX_3DB: f32 = 0.707_106_77;
 /// Uses ITU-R BS.775 downmix coefficients for 5.1 and 7.1.
 pub(crate) fn mixdown(input: &[f32], in_channels: usize, out_channels: usize) -> Vec<f32> {
     if in_channels == 0 {
+        return Vec::new();
+    }
+    if out_channels == 0 {
         return Vec::new();
     }
     if in_channels == out_channels {
@@ -215,7 +244,7 @@ mod tests {
     #[test]
     fn mixdown_zero_input_channels_returns_empty() {
         let out = mixdown(&[0.1, 0.2, 0.3, 0.4], 0, 2);
-        assert!(out.is_empty());
+        assert_eq!(out.len(), 0);
     }
 
     #[test]
@@ -247,6 +276,22 @@ mod tests {
         let input = vec![0.1_f32, 0.2, 0.3, 0.4, 0.5, 0.6];
         let out = mixdown(&input, 6, 1);
         assert_eq!(out, input);
+    }
+
+    #[test]
+    fn mixdown_zero_output_channels_returns_empty() {
+        let input = vec![0.1_f32, 0.2, 0.3, 0.4];
+        let out = mixdown(&input, 2, 0);
+        assert_eq!(out.len(), 0);
+    }
+
+    #[test]
+    fn resampler_drops_non_frame_aligned_tail_samples() {
+        let mut rs = StreamResampler::new(44_100, 96_000, 2).expect("resampler");
+        let input = vec![0.0_f32; 255]; // 127 frames + 1 trailing sample
+        let out = rs.process(&input);
+        assert_eq!(out.len(), 0);
+        assert_eq!(rs.pending_len(), 254);
     }
 }
 

@@ -694,8 +694,12 @@ async fn receive_loop(
         // Detect format change
         if ssrc != AudioSsrc::None && ssrc != current_ssrc {
             current_ssrc = ssrc;
-            let src_sr = ssrc.sample_rate();
-            let src_ch = ssrc.channels();
+            let src_sr = ssrc
+                .sample_rate()
+                .expect("known SSRC must provide source sample rate");
+            let src_ch = ssrc
+                .channels()
+                .expect("known SSRC must provide source channel count");
             info!(ssrc = ?ssrc, src_sr, src_ch, "Audio format detected");
 
             decoder = make_decoder(ssrc, src_sr, src_ch);
@@ -741,8 +745,12 @@ async fn receive_loop(
                 BufferedDecoder::Aac(dec) => {
                     let probe = probe_aac_candidates(
                         &plaintext,
-                        current_ssrc.sample_rate(),
-                        current_ssrc.channels(),
+                        current_ssrc
+                            .sample_rate()
+                            .expect("active AAC SSRC must provide sample rate"),
+                        current_ssrc
+                            .channels()
+                            .expect("active AAC SSRC must provide channel count"),
                     );
 
                     if let Some((samples, payload_kind, payload_len, payload_prefix, _selected_peak)) = probe.chosen {

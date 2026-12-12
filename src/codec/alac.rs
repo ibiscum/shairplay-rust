@@ -180,7 +180,7 @@ fn entropy_decode_value(
         x *= ((1 << k) - 1) & rice_kmodifier_mask;
         if extra_bits > 1 {
             x += extra_bits - 1;
-        } else {
+        } else if k > 0 {
             reader.unreadbits(1);
         }
     }
@@ -713,6 +713,10 @@ impl AlacDecoder {
         }
 
         let readsamplesize = self.sample_size_config as u32 - bit_width;
+        if is_not_compressed == 0 && readsamplesize == 0 {
+            *output_size = 0;
+            return false;
+        }
 
         if is_not_compressed == 0 {
             // Unused interlacing shift/leftweight (always present in the stream).
@@ -1234,6 +1238,36 @@ mod decode_tests {
 
         let mut out = [0u8; 64];
         assert_eq!(dec.decode_frame(&[0u8; 8], &mut out), 0);
+    }
+
+    #[test]
+    fn compressed_mono_with_zero_readsamplesize_is_rejected_without_panic() {
+        let mut dec = AlacDecoder::new(16, 1);
+        dec.set_info(&config_16(2, 1));
+
+        let mut w = BitWriter::new();
+        w.put(0, 3); // channels = 0 (mono)
+        w.put(0, 4);
+        w.put(0, 12);
+        w.put(0, 1); // has_size = 0
+        w.put(2, 2); // uncompressed_bytes = 2 => bit_width == sample_size (16)
+        w.put(0, 1); // is_not_compressed = 0 (compressed path)
+
+        let mut out = [0u8; 64];
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            dec.decode_frame(&w.bytes, &mut out)
+        }));
+        assert!(result.is_ok(), "decode_frame must not panic");
+        assert_eq!(result.unwrap(), 0, "frame should be rejected");
+    }
+
+    #[test]
+    fn entropy_decode_k_zero_does_not_rewind_bitreader() {
+        let mut reader = BitReader::new(&[0x00]); // first unary stop bit is 0
+        let value = entropy_decode_value(&mut reader, 16, 0, 0xFFFF_FFFF);
+        assert_eq!(value, 0);
+        assert_eq!(reader.pos, 0);
+        assert_eq!(reader.bit, 1, "k=0 must not unread a non-consumed extra bit");
     }
 
     // --- Golden vectors: real Apple-encoded (afconvert) *compressed* ALAC ---
