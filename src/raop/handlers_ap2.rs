@@ -205,6 +205,10 @@ pub(crate) fn handle_info(
     let pk_hex: String = vk.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
 
     let hw = crate::util::hwaddr_airplay(&conn.shared.hwaddr);
+    let requires_pin_pairing = conn.shared.pin.is_some();
+    let already_paired = conn.shared.pairing_store.has_any_pairing();
+    let features = crate::net::features::receiver_features_for_pairing(requires_pin_pairing);
+    let status_flags = config::ap2_status_flags(requires_pin_pairing, already_paired);
 
     let mut dict = plist::Dictionary::new();
     dict.insert("deviceID".into(), plist::Value::String(hw.clone()));
@@ -219,10 +223,7 @@ pub(crate) fn handle_info(
     );
     dict.insert(
         "features".into(),
-        plist::Value::Integer(
-            (crate::net::features::receiver_features_for_pairing(conn.shared.pin.is_some()) as i64)
-                .into(),
-        ),
+        plist::Value::Integer((features as i64).into()),
     );
     dict.insert(
         "model".into(),
@@ -238,13 +239,7 @@ pub(crate) fn handle_info(
     );
     dict.insert(
         "statusFlags".into(),
-        plist::Value::Integer(
-            (config::ap2_status_flags(
-                conn.shared.pin.is_some(),
-                conn.shared.pairing_store.has_any_pairing(),
-            ) as i64)
-                .into(),
-        ),
+        plist::Value::Integer((status_flags as i64).into()),
     );
     dict.insert("pk".into(), plist::Value::String(pk_hex));
 
@@ -278,6 +273,16 @@ pub(crate) fn handle_info(
             plist::Value::Array(vec![plist::Value::Dictionary(display)]),
         );
     }
+
+    let keys: Vec<&str> = dict.keys().map(String::as_str).collect();
+    tracing::debug!(
+        ?keys,
+        features = format_args!("{features:#x}"),
+        status_flags = format_args!("{status_flags:#x}"),
+        requires_pin_pairing,
+        already_paired,
+        "AP2 /info response summary"
+    );
 
     response.set_plist_body(&dict)
 }
@@ -409,7 +414,51 @@ pub(crate) fn handle_setup(
         }
     };
 
+    tracing::debug!(summary = %summarize_setup_response(&resp_dict), "SETUP response summary");
     response.set_plist_body(&resp_dict)
+}
+
+#[cfg(feature = "ap2")]
+fn summarize_setup_response(dict: &plist::Dictionary) -> String {
+    let mut keys: Vec<&str> = dict.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    let mut summary = format!("keys={}", keys.join(","));
+
+    if let Some(event_port) = dict
+        .get("eventPort")
+        .and_then(plist::Value::as_unsigned_integer)
+    {
+        summary.push_str(&format!(" eventPort={event_port}"));
+    }
+
+    if let Some(timing_port) = dict
+        .get("timingPort")
+        .and_then(plist::Value::as_unsigned_integer)
+    {
+        summary.push_str(&format!(" timingPort={timing_port}"));
+    }
+
+    if let Some(streams) = dict.get("streams").and_then(plist::Value::as_array)
+        && let Some(stream0) = streams.first().and_then(plist::Value::as_dictionary)
+    {
+        let stream_type = stream0
+            .get("type")
+            .and_then(plist::Value::as_unsigned_integer)
+            .unwrap_or(0);
+        let data_port = stream0
+            .get("dataPort")
+            .and_then(plist::Value::as_unsigned_integer)
+            .unwrap_or(0);
+        let control_port = stream0
+            .get("controlPort")
+            .and_then(plist::Value::as_unsigned_integer)
+            .unwrap_or(0);
+        summary.push_str(&format!(
+            " streamType={stream_type} dataPort={data_port} controlPort={control_port}"
+        ));
+    }
+
+    summary
 }
 
 #[cfg(feature = "ap2")]
