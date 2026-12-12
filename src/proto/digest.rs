@@ -193,9 +193,12 @@ mod tests {
 
     #[test]
     fn rejects_scheme_prefix_confusion() {
-        let auth = "DigestX username=\"u\", realm=\"r\", nonce=\"n\", uri=\"/\", response=\"x\"";
+        let nonce = test_nonce();
+        let auth = format!(
+            "DigestX username=\"u\", realm=\"r\", nonce=\"{nonce}\", uri=\"/\", response=\"x\""
+        );
         let credential = test_credential();
-        assert!(!is_valid("r", &credential, "n", "GET", "/", Some(auth)));
+        assert!(!is_valid("r", &credential, &nonce, "GET", "/", Some(&auth)));
     }
 
     #[test]

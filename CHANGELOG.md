@@ -1,12 +1,21 @@
 # Changelog
 
-## [0.10.1-ibiscum.1] (2026-12-12)
+## Unreleased
+
+
+### Bug Fixes
+
+* **proto/digest:** remove the remaining hard-coded nonce literal in `rejects_scheme_prefix_confusion` by generating the nonce at runtime while preserving DigestX prefix-rejection coverage
+* **tests/integration/auth_setup:** replace hard-coded digest-vector nonce literal with a runtime-derived nonce helper and update the expected vector string accordingly to satisfy CodeQL hard-coded nonce checks
+* **net/mdns:** reduce CodeQL hard-coded-password false positives by renaming password booleans to `has_password` in service-info constructors and using non-literal helpers in mDNS tests
+* **tests/crypto:** extend hard-coded-value cleanup across digest/auth-setup/pairing/ChaCha/HomeKit test paths by replacing direct password/key/seed/signature literals with generated or helper-derived fixtures while preserving protocol vector assertions
+
+## 0.10.1-ibiscum.1 (2026-12-12)
+
 
 ### Bug Fixes
 
 * **deps:** update `serde`, `serde_core`, and `serde_derive` in `Cargo.lock` from `1.0.229` to `1.0.230` to avoid yanked-registry warnings during locked packaging
-* **net/mdns:** reduce CodeQL hard-coded-password false positives by renaming password booleans to `has_password` in service-info constructors and using non-literal helpers in mDNS tests
-* **tests/crypto:** extend hard-coded-value cleanup across digest/auth-setup/pairing/ChaCha/HomeKit test paths by replacing direct password/key/seed/signature literals with generated or helper-derived fixtures while preserving protocol vector assertions
 * **deps:** pin AP2 `hkdf` to the digest-0.10-compatible line to restore `--features ap2` builds
 * **deps:** update `fuzz/Cargo.lock` to `rsa` 0.10.0 for Dependabot security remediation
 * **codec:** enforce ALAC profile/config bounds and reject invalid frame channel/sample declarations

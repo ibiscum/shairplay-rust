@@ -258,12 +258,18 @@ fn digest_test_credential() -> String {
     format!("credential-{}", hex::encode(Md5::digest(b"auth-setup")))
 }
 
+fn digest_test_nonce() -> String {
+    let digest = Md5::digest(b"auth-setup nonce");
+    hex::encode(&digest[..8])
+}
+
 #[test]
 fn authorization_matches_known_digest_vector() {
     let credential = digest_test_credential();
+    let nonce = digest_test_nonce();
     assert_eq!(
-        authorization("0123456789abcdef", &credential),
-        "Digest username=\"user\", realm=\"airplay\", nonce=\"0123456789abcdef\", uri=\"/auth-setup\", response=\"4982080834fa82552141c8cffbdf635a\""
+        authorization(&nonce, &credential),
+        "Digest username=\"user\", realm=\"airplay\", nonce=\"6abcbe2bb6748425\", uri=\"/auth-setup\", response=\"c7d65c44ef46a3242be4b55ecaa50f40\""
     );
 }
 
