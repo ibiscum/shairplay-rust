@@ -137,6 +137,15 @@ fn summarize_event_payload(data: &[u8]) -> String {
         return summarize_plist(&value);
     }
 
+    if let Some((line, body)) = split_rtsp_payload(data) {
+        if body.starts_with(b"bplist")
+            && let Ok(value) = plist::from_bytes::<plist::Value>(body)
+        {
+            return format!("{line} body={}", summarize_plist(&value));
+        }
+        return line;
+    }
+
     if let Some(line) = data
         .split(|b| *b == b'\n')
         .next()
@@ -167,6 +176,31 @@ fn summarize_event_payload(data: &[u8]) -> String {
         .collect::<Vec<_>>()
         .join("");
     format!("binary:0x{prefix}…")
+}
+
+fn split_rtsp_payload(data: &[u8]) -> Option<(String, &[u8])> {
+    let header_end = data
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map(|idx| idx + 4)
+        .or_else(|| {
+            data.windows(2)
+                .position(|window| window == b"\n\n")
+                .map(|idx| idx + 2)
+        })?;
+
+    let line = data
+        .split(|b| *b == b'\n')
+        .next()
+        .map(|line| String::from_utf8_lossy(line).trim().to_string())?;
+    let is_rtsp_like = line.starts_with("GET ")
+        || line.starts_with("POST ")
+        || line.starts_with("SETUP ")
+        || line.starts_with("RTSP/");
+    if !is_rtsp_like {
+        return None;
+    }
+    Some((line, &data[header_end..]))
 }
 
 fn summarize_plist(value: &plist::Value) -> String {
@@ -390,5 +424,29 @@ mod tests {
         let payload = [0u8, 159u8, 250u8, 1u8];
         let summary = summarize_event_payload(&payload);
         assert!(summary.starts_with("binary:0x"));
+    }
+
+    #[test]
+    fn summarize_event_payload_rtsp_with_bplist_body() {
+        let mut dict = plist::Dictionary::new();
+        dict.insert("type".into(), plist::Value::String("updateInfo".into()));
+        dict.insert(
+            "supportsDynamicStreamID".into(),
+            plist::Value::Boolean(true),
+        );
+        let mut body = Vec::new();
+        plist::to_writer_binary(&mut body, &plist::Value::Dictionary(dict))
+            .expect("encode bplist");
+
+        let mut payload = format!(
+            "POST /command RTSP/1.0\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        payload.extend_from_slice(&body);
+
+        let summary = summarize_event_payload(&payload);
+        assert!(summary.contains("POST /command RTSP/1.0 body=bplist dict"));
+        assert!(summary.contains("type=updateInfo"));
     }
 }
