@@ -77,6 +77,39 @@ chmod +x .git/hooks/pre-push
 
 ---
 
+## Runbook 2b — Safe local CLA-checker usage (fork only by default)
+
+### Goal
+
+Run the contribution-license checker without accidentally publishing statuses to
+upstream.
+
+### Steps
+
+1) Default-safe invocation (fork target):
+
+```bash
+python3 -I scripts/check-contribution-license.py ibiscum/shairplay-rust <PR_NUMBER>
+```
+
+2) Optional custom allowlist for a local run:
+
+```bash
+export CLA_ALLOWED_REPOSITORIES=ibiscum/shairplay-rust
+python3 -I scripts/check-contribution-license.py ibiscum/shairplay-rust <PR_NUMBER>
+```
+
+3) Upstream override (only when you intentionally want it):
+
+```bash
+CLA_ALLOW_UPSTREAM_WRITE=1 python3 -I scripts/check-contribution-license.py metaneutrons/shairplay-rust <PR_NUMBER>
+```
+
+Without that override, the script refuses to publish statuses outside the
+allowlist.
+
+---
+
 ## Runbook 3 — Sync upstream into `develop`
 
 ### Goal

@@ -12,11 +12,14 @@ import sys
 
 CONTEXT = "contribution-licence/v1"
 HISTORICAL_BASELINE = "ae442f087c34953db68ac63ce36af528d48f0851"
+DEFAULT_ALLOWED_REPOSITORIES = frozenset({"ibiscum/shairplay-rust"})
+ALLOWED_REPOSITORIES_ENV = "CLA_ALLOWED_REPOSITORIES"
+ALLOW_UPSTREAM_WRITE_ENV = "CLA_ALLOW_UPSTREAM_WRITE"
 DECLARATION = (
     "I accept CONTRIBUTION-LICENSE v1 and license my contribution to this pull request "
     "to everyone under Apache-2.0."
 )
-OWNER = "metaneutrons"
+OWNER = "ibiscum"
 PROJECT_BOTS = {
     "dependabot[bot]",
     "github-actions[bot]",
@@ -62,6 +65,29 @@ HISTORICAL_GRANT = (
     "to everyone under Apache-2.0, in addition to the licences previously granted."
 )
 PREVIOUS_GRANT = "Previous historical grant: "
+
+
+def allowed_repositories() -> frozenset[str]:
+    configured = os.environ.get(ALLOWED_REPOSITORIES_ENV, "")
+    entries = frozenset(
+        entry.strip().casefold()
+        for entry in configured.split(",")
+        if entry.strip()
+    )
+    return entries or DEFAULT_ALLOWED_REPOSITORIES
+
+
+def ensure_safe_repository_target(repo: str) -> None:
+    target = repo.casefold()
+    if target in allowed_repositories():
+        return
+    if os.environ.get(ALLOW_UPSTREAM_WRITE_ENV) == "1":
+        return
+    allowed = ", ".join(sorted(allowed_repositories()))
+    raise ValueError(
+        f"Refusing to publish contribution-license status to '{repo}'. "
+        f"Allowed repositories: {allowed}. Set {ALLOW_UPSTREAM_WRITE_ENV}=1 to override."
+    )
 
 
 def history_for(repo, accounts):
@@ -357,6 +383,7 @@ def linked_pull_requests(repo, source_number, event):
 
 
 def run_event(repo, number):
+    ensure_safe_repository_target(repo)
     event_path = os.environ.get("GITHUB_EVENT_PATH")
     affected = []
     if os.environ.get("GITHUB_EVENT_NAME") == "issue_comment" and event_path:

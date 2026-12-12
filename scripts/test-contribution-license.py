@@ -11,7 +11,7 @@ CHECKER = runpy.run_path(
     str(Path(__file__).with_name("check-contribution-license.py"))
 )
 DECLARATION = CHECKER["DECLARATION"]
-OWNER = "metaneutrons"
+OWNER = "ibiscum"
 
 
 def user(login: str) -> dict[str, str]:
@@ -76,6 +76,25 @@ def check(pull, commits, comments, coauthors=None):
 
 
 class ContributionLicenceTests(unittest.TestCase):
+    def test_safe_repository_guard_defaults_to_fork_only(self) -> None:
+        guard = CHECKER["ensure_safe_repository_target"]
+        with patch.dict("os.environ", {}, clear=False):
+            guard("ibiscum/shairplay-rust")
+            with self.assertRaises(ValueError):
+                guard("metaneutrons/shairplay-rust")
+
+    def test_safe_repository_guard_supports_allowlist_and_override(self) -> None:
+        guard = CHECKER["ensure_safe_repository_target"]
+        with patch.dict(
+            "os.environ",
+            {"CLA_ALLOWED_REPOSITORIES": "owner/repo,ibiscum/shairplay-rust"},
+            clear=False,
+        ):
+            guard("owner/repo")
+
+        with patch.dict("os.environ", {"CLA_ALLOW_UPSTREAM_WRITE": "1"}, clear=False):
+            guard("metaneutrons/shairplay-rust")
+
     def test_external_author_needs_authenticated_acceptance_and_signoff(self) -> None:
         c = commit("alice", trailers="Signed-off-by: alice <alice@example.org>")
         self.assertEqual(

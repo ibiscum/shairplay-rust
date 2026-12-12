@@ -11,6 +11,9 @@
 * **tests/crypto:** extend hard-coded-value cleanup across digest/auth-setup/pairing/ChaCha/HomeKit test paths by replacing direct password/key/seed/signature literals with generated or helper-derived fixtures while preserving protocol vector assertions
 * **crypto/fuzz/tests:** resolve remaining open CodeQL hard-coded-cryptographic-value findings by removing direct key/IV/password/salt literals in pairing, HomeKit, unit/fuzz tests, and HKDF label call sites while preserving protocol behavior
 * **docs/friendly-fork:** add cross-repo PR permission workaround (push upstream snapshot to a fork-owned sync branch, then open PR `sync-upstream-main -> develop`)
+* **build/cargo-lock:** fix malformed duplicated `version`/`checksum` keys in `Cargo.lock` (`pin-project-lite`, `serde`, `serde_core`, `serde_derive`) so cargo can parse lockfile again
+* **cla-checker/workflow/docs:** add fork-safety guardrails so contribution-license status publishing is allowlisted to `ibiscum/shairplay-rust` by default, with explicit override for intentional upstream writes
+* **cla-checker:** set CLA owner exemption account to `ibiscum` for this fork (and align checker tests) instead of upstream maintainer account
 
 ## 0.10.1-ibiscum.1 (2026-12-12)
 

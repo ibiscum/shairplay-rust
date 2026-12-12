@@ -32,6 +32,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pull_request }}
+      CLA_ALLOWED_REPOSITORIES: ibiscum/shairplay-rust
     steps:
       - name: Check out the policy from main
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
