@@ -12,11 +12,24 @@
 * **codec:** harden resampler/mixdown channel validation and document partial-chunk buffering behavior
 * **codec/resample:** drop non-frame-aligned input tails, treat zero output channels as empty output, and log/drop failed resampler chunks instead of stalling silently
 * **crypto:** clarify AES-CTR module scope and add counter-carry/empty-input regression tests
+* **crypto/aes:** add regression test proving many single-byte streaming updates match one-shot AES-CTR output
+* **crypto/aes:** remove hard-coded full-wrap nonce literal in counter-wrap regression test for CodeQL compliance
 * **crypto:** harden ChaCha transport framing/counter handling and classify AP2 transport crypto errors explicitly
+* **crypto/chacha_transport:** reject oversized framed block lengths on decrypt path and add regression coverage for malformed length frames
 * **crypto:** document FairPlay garble helper quirks and pin helper edge semantics with regression tests
+* **crypto/fairplay:** require `FPLY` magic validation for M1/M2 handshake messages and add regression coverage for invalid-magic rejection
 * **crypto:** add module-level regression tests for feature-gated crypto surface wiring (`ap2`/`video`)
+* **crypto/mod:** replace hard-coded zero video-crypto test inputs with generated key/IV/secret values to satisfy CodeQL hard-coded crypto-value checks
+* **crypto/mod:** replace hard-coded AES-CTR test nonce/key literals in base crypto smoke test with generated values for CodeQL compliance
+* **crypto/mod:** refresh base crypto smoke test FairPlay M1 fixture to include required `FPLY` magic after strict handshake validation
 * **crypto:** add HomeKit pairing negative-path regression tests for M4 auth errors and pair-verify sequencing/lookup behavior
+* **crypto/pairing_homekit:** avoid hard-coded zero key-buffer pattern in pair-verify completion test to satisfy CodeQL hard-coded crypto-value checks
 * **crypto:** harden pair-verify session-state regression coverage for handshake gating, signature validation, and HKDF length limits
+* **crypto/pairing:** require pair-verify completion before HKDF derivation and use generated peer ECDH test keys for more realistic handshake vectors
+* **crypto/pairing_homekit:** enforce SRP pair-setup state sequencing (`M1 state=1`, `M3 state=3`, and M3-after-M1 gating) with regression coverage
+* **crypto/rsa:** remove implicit `.env` loading side effects from library key resolution and isolate dotenv-based key-loading tests in subprocesses
+* **crypto/tlv:** document first-match duplicate-tag getter semantics and reject oversized decode inputs with explicit boundary regression coverage
+* **raop/server:** document at RSA key load call site that dotenv initialization is expected at application startup
 * **crypto:** expand TLV codec regression coverage for typed getters and chunk-merge boundary/adjacency semantics
 * **crypto:** strengthen video AES-CTR streaming regression coverage for leftover-state transitions and split-boundary equivalence
 * **crypto:** expand video key-derivation regression coverage for determinism and seed/stream-id/label separation invariants

@@ -48,8 +48,6 @@ impl RsaKey {
     /// 2) `SHAIRPLAY_RSA_KEY_PEM` (supports `\\n` escaped newlines)
     /// 3) `SHAIRPLAY_RSA_KEY_PATH`
     pub(crate) fn from_env(path_override: Option<&Path>) -> Result<Self, CryptoError> {
-        let _ = dotenvy::dotenv();
-
         if let Some(path) = path_override {
             let pem = std::fs::read_to_string(path)
                 .map_err(|_| CryptoError::RsaKey("failed to read RSA key file".into()))?;
@@ -187,6 +185,8 @@ mod tests {
             .to_string()
     }
 
+    const TEST_DOTENV_PATH_ENV: &str = "SHAIRPLAY_TEST_DOTENV_PATH";
+
     #[test]
     fn from_env_loads_key_from_path_override() {
         let pem = generate_test_pem();
@@ -210,10 +210,33 @@ mod tests {
         )
         .expect("write dotenv file");
 
-        dotenvy::from_filename_override(&dotenv_path).expect("load dotenv file");
-        let loaded = RsaKey::from_env(None);
+        let current_exe = std::env::current_exe().expect("resolve test binary path");
+        let output = Command::new(current_exe)
+            .arg("--exact")
+            .arg("from_env_loads_key_after_dotenv_file_is_loaded_helper")
+            .arg("--ignored")
+            .env_remove(RSA_KEY_PEM_ENV)
+            .env_remove(RSA_KEY_PATH_ENV)
+            .env(TEST_DOTENV_PATH_ENV, &dotenv_path)
+            .output()
+            .expect("spawn isolated test process");
 
         let _ = fs::remove_file(&dotenv_path);
+        assert!(
+            output.status.success(),
+            "isolated helper test failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    #[ignore = "helper for isolated dotenv loading check"]
+    fn from_env_loads_key_after_dotenv_file_is_loaded_helper() {
+        let dotenv_path = std::env::var(TEST_DOTENV_PATH_ENV).expect("dotenv path env var");
+        dotenvy::from_filename_override(dotenv_path).expect("load dotenv file");
+
+        let loaded = RsaKey::from_env(None);
         assert!(loaded.is_ok(), "from_env should load key from dotenv env var");
     }
 

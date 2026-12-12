@@ -65,6 +65,7 @@ const REPLY_MESSAGE: [[u8; 142]; 4] = [
 const FP_HEADER: [u8; 12] = [
     0x46, 0x50, 0x4c, 0x59, 0x03, 0x01, 0x04, 0x00, 0x00, 0x00, 0x00, 0x14,
 ];
+const FP_MAGIC: [u8; 4] = [0x46, 0x50, 0x4c, 0x59];
 
 /// FairPlay handshake state machine.
 ///
@@ -91,6 +92,9 @@ impl FairPlay {
 
     /// Process M1 (mode selection). Returns the 142-byte pre-computed reply.
     pub fn setup(&mut self, request: &[u8; 16]) -> Result<[u8; 142], CryptoError> {
+        if request[..4] != FP_MAGIC {
+            return Err(CryptoError::FairPlay("invalid magic".into()));
+        }
         if request[4] != 0x03 {
             return Err(CryptoError::FairPlay("unsupported version".into()));
         }
@@ -104,6 +108,9 @@ impl FairPlay {
 
     /// Process M2 (key message). Stores the key message and returns the 32-byte reply.
     pub fn handshake(&mut self, request: &[u8; 164]) -> Result<[u8; 32], CryptoError> {
+        if request[..4] != FP_MAGIC {
+            return Err(CryptoError::FairPlay("invalid magic".into()));
+        }
         if request[4] != 0x03 {
             return Err(CryptoError::FairPlay("unsupported version".into()));
         }
@@ -872,6 +879,7 @@ mod playfair_tests {
         // decrypt_message; an out-of-range value must be rejected at handshake
         // time rather than panicking later when the AES key is decrypted.
         let mut msg = [0x41u8; 164];
+        msg[..4].copy_from_slice(&FP_MAGIC);
         msg[4] = 0x03;
 
         let mut fp = FairPlay::new();
@@ -928,6 +936,7 @@ mod playfair_tests {
     fn setup_validates_version_and_mode() {
         let mut fp = FairPlay::new();
         let mut req = [0u8; 16];
+        req[..4].copy_from_slice(&FP_MAGIC);
         req[4] = 0x03;
         req[14] = 0x02;
         assert_eq!(fp.setup(&req).unwrap(), REPLY_MESSAGE[2]);
@@ -938,12 +947,18 @@ mod playfair_tests {
         req[4] = 0x03;
         req[14] = 0xff;
         assert!(fp.setup(&req).is_err());
+
+        req[..4].copy_from_slice(b"XXXX");
+        req[4] = 0x03;
+        req[14] = 0x01;
+        assert!(fp.setup(&req).is_err());
     }
 
     #[test]
     fn handshake_reply_uses_header_and_tail_echo() {
         let mut fp = FairPlay::new();
         let mut req = [0u8; 164];
+        req[..4].copy_from_slice(&FP_MAGIC);
         req[4] = 0x03;
         req[12] = 0x01;
         for (i, b) in req[144..164].iter_mut().enumerate() {
@@ -953,6 +968,9 @@ mod playfair_tests {
         let reply = fp.handshake(&req).unwrap();
         assert_eq!(&reply[..12], &FP_HEADER);
         assert_eq!(&reply[12..], &req[144..164]);
+
+        req[..4].copy_from_slice(b"XXXX");
+        assert!(fp.handshake(&req).is_err());
     }
 
     #[test]
@@ -962,12 +980,14 @@ mod playfair_tests {
         assert!(fp.decrypt(&ekey).is_err());
 
         let mut req = [0x41u8; 164];
+        req[..4].copy_from_slice(&FP_MAGIC);
         req[4] = 0x03;
         req[12] = 0x01;
         fp.handshake(&req).unwrap();
         assert!(fp.decrypt(&ekey).is_ok());
 
         let mut m1 = [0u8; 16];
+        m1[..4].copy_from_slice(&FP_MAGIC);
         m1[4] = 0x03;
         m1[14] = 0x01;
         fp.setup(&m1).unwrap();

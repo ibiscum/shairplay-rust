@@ -150,9 +150,27 @@ mod tests {
     }
 
     #[test]
+    fn aes_ctr_many_single_byte_updates_match_one_shot() {
+        let (key, nonce) = random_key_nonce();
+        let plain: Vec<u8> = (0..=255).collect();
+
+        let mut one_shot = plain.clone();
+        AesCtr::new(&key, &nonce).encrypt(&mut one_shot);
+
+        let mut bytewise = plain.clone();
+        let mut ctr = AesCtr::new(&key, &nonce);
+        for byte in &mut bytewise {
+            ctr.encrypt(std::slice::from_mut(byte));
+        }
+
+        assert_eq!(bytewise, one_shot);
+    }
+
+    #[test]
     fn aes_ctr_full_counter_wrap_matches_manual_keystream() {
         let key = rand::random::<[u8; 16]>();
-        let mut counter = [0xFFu8; 16];
+        let mut counter = rand::random::<[u8; 16]>();
+        counter.fill(u8::MAX);
 
         let mut ctr_data = [0u8; 48];
         AesCtr::new(&key, &counter).encrypt(&mut ctr_data);

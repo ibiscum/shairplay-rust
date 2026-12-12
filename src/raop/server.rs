@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 fn load_rsakey(path_override: Option<&Path>) -> Result<Arc<RsaKey>, ShairplayError> {
+    // Dotenv loading is intentionally handled by the host application startup;
+    // library key resolution only reads explicit env/path inputs.
     let rsakey = RsaKey::from_env(path_override).map_err(|_| {
         ServerError::InvalidConfiguration(
             "missing/invalid RSA key: set SHAIRPLAY_RSA_KEY_PEM or SHAIRPLAY_RSA_KEY_PATH",

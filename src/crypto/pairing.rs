@@ -177,9 +177,9 @@ impl PairingSession {
 
     /// Derive a key from the shared secret. Equivalent to pairing_session_derive_key.
     pub fn derive_key(&self, salt: &[u8], key_len: usize) -> Result<Vec<u8>, CryptoError> {
-        if self.status == Status::Initial {
+        if self.status != Status::Finished {
             return Err(CryptoError::PairingHandshake(
-                "not in handshake state".into(),
+                "pair-verify not finished".into(),
             ));
         }
         self.derive_key_internal(salt, key_len)
@@ -189,6 +189,25 @@ impl PairingSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn generated_peer_ecdh_public() -> [u8; 32] {
+        let peer_secret = StaticSecret::from(rand::random::<[u8; 32]>());
+        X25519PublicKey::from(&peer_secret).to_bytes()
+    }
+
+    fn finish_with_valid_peer_signature(session: &mut PairingSession, peer: &Pairing) {
+        let mut verify_msg = [0u8; 64];
+        verify_msg[..32].copy_from_slice(&session.ecdh_theirs);
+        verify_msg[32..].copy_from_slice(&session.ecdh_ours);
+        let mut encrypted_sig = peer.signing_key.sign(&verify_msg).to_bytes();
+
+        let (mut aes, _, _) = session.derive_aes().unwrap();
+        let mut dummy = [0u8; 64];
+        aes.encrypt(&mut dummy);
+        aes.encrypt(&mut encrypted_sig);
+
+        session.finish(&encrypted_sig).unwrap();
+    }
 
     fn seeded_pairing(byte: u8) -> Pairing {
         Pairing::from_seed(&[byte; 32])
@@ -203,7 +222,8 @@ mod tests {
         assert!(session.get_signature().is_err());
 
         let peer = seeded_pairing(0x22);
-        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+        let peer_ecdh = generated_peer_ecdh_public();
+        session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
 
         assert!(session.get_public_key().is_ok());
         assert!(session.get_signature().is_ok());
@@ -213,19 +233,9 @@ mod tests {
     fn finish_accepts_valid_peer_signature_and_transitions_to_finished() {
         let peer = seeded_pairing(0x22);
         let mut session = seeded_pairing(0x11).create_session();
-        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
-
-        let mut verify_msg = [0u8; 64];
-        verify_msg[..32].copy_from_slice(&session.ecdh_theirs);
-        verify_msg[32..].copy_from_slice(&session.ecdh_ours);
-        let mut encrypted_sig = peer.signing_key.sign(&verify_msg).to_bytes();
-
-        let (mut aes, _, _) = session.derive_aes().unwrap();
-        let mut dummy = [0u8; 64];
-        aes.encrypt(&mut dummy);
-        aes.encrypt(&mut encrypted_sig);
-
-        session.finish(&encrypted_sig).unwrap();
+        let peer_ecdh = generated_peer_ecdh_public();
+        session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
+        finish_with_valid_peer_signature(&mut session, &peer);
         assert_eq!(session.status, Status::Finished);
         assert!(session.get_signature().is_err());
     }
@@ -234,7 +244,8 @@ mod tests {
     fn finish_rejects_tampered_peer_signature() {
         let peer = seeded_pairing(0x22);
         let mut session = seeded_pairing(0x11).create_session();
-        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+        let peer_ecdh = generated_peer_ecdh_public();
+        session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
 
         let mut verify_msg = [0u8; 64];
         verify_msg[..32].copy_from_slice(&session.ecdh_theirs);
@@ -254,9 +265,26 @@ mod tests {
     fn derive_key_rejects_too_large_length() {
         let peer = seeded_pairing(0x22);
         let mut session = seeded_pairing(0x11).create_session();
-        session.handshake(&[0x33; 32], &peer.public_key()).unwrap();
+        let peer_ecdh = generated_peer_ecdh_public();
+        session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
+        finish_with_valid_peer_signature(&mut session, &peer);
 
         assert!(session.derive_key(b"salt", 64).is_ok());
         assert!(session.derive_key(b"salt", 65).is_err());
+    }
+
+    #[test]
+    fn derive_key_requires_finished_state() {
+        let peer = seeded_pairing(0x22);
+        let mut session = seeded_pairing(0x11).create_session();
+
+        assert!(session.derive_key(b"salt", 16).is_err());
+
+        let peer_ecdh = generated_peer_ecdh_public();
+        session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
+        assert!(session.derive_key(b"salt", 16).is_err());
+
+        finish_with_valid_peer_signature(&mut session, &peer);
+        assert!(session.derive_key(b"salt", 16).is_ok());
     }
 }

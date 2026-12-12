@@ -105,6 +105,11 @@ impl CipherContext {
                     "invalid framed block length: 0".into(),
                 ));
             }
+            if block_len > MAX_BLOCK_LEN {
+                return Err(CryptoError::Transport(format!(
+                    "invalid framed block length: {block_len} > {MAX_BLOCK_LEN}"
+                )));
+            }
 
             let block_len_bytes = [ciphertext[pos], ciphertext[pos + 1]];
             let ct_with_tag = &ciphertext[pos + 2..pos + 2 + block_len + TAG_LEN];
@@ -352,6 +357,22 @@ mod tests {
         assert!(matches!(
             dec.decrypt(&frame),
             Err(CryptoError::Transport(msg)) if msg.contains("block length: 0")
+        ));
+    }
+
+    #[test]
+    fn decrypt_rejects_oversized_length_frame() {
+        let key = deterministic_key("0d");
+        let mut dec = CipherContext::new(key);
+        let oversized = MAX_BLOCK_LEN + 1;
+        // Complete frame shape for oversized block len (length + payload/tag bytes).
+        let mut frame = vec![0u8; 2 + oversized + TAG_LEN];
+        let le = (oversized as u16).to_le_bytes();
+        frame[0] = le[0];
+        frame[1] = le[1];
+        assert!(matches!(
+            dec.decrypt(&frame),
+            Err(CryptoError::Transport(msg)) if msg.contains("invalid framed block length")
         ));
     }
 

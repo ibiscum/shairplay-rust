@@ -52,6 +52,7 @@ pub(crate) struct SrpServer {
     m2: Vec<u8>,
     is_transient: bool,
     allow_transient: bool,
+    m1_processed: bool,
     verified: bool,
 }
 
@@ -100,6 +101,7 @@ impl SrpServer {
             m2: Vec::new(),
             is_transient: false,
             allow_transient,
+            m1_processed: false,
             verified: false,
         })
     }
@@ -108,6 +110,13 @@ impl SrpServer {
     pub(crate) fn process_m1(&mut self, data: &[u8]) -> Result<(), CryptoError> {
         let tlv =
             TlvValues::decode(data).map_err(|e| CryptoError::PairingHandshake(e.to_string()))?;
+
+        let state = tlv
+            .get_type(TlvType::State)
+            .ok_or_else(|| CryptoError::PairingHandshake("Missing State".into()))?;
+        if state != [1] {
+            return Err(CryptoError::PairingHandshake("Unexpected State".into()));
+        }
 
         let method = tlv
             .get_type(TlvType::Method)
@@ -128,6 +137,11 @@ impl SrpServer {
             ));
         }
 
+        self.m1_processed = true;
+        self.verified = false;
+        self.m2.clear();
+        self.session_key.clear();
+
         Ok(())
     }
 
@@ -143,8 +157,21 @@ impl SrpServer {
 
     /// Process M3 from client (PublicKey=A, Proof=M1). Returns true if auth succeeded.
     pub(crate) fn process_m3(&mut self, data: &[u8]) -> Result<bool, CryptoError> {
+        if !self.m1_processed {
+            return Err(CryptoError::PairingHandshake(
+                "M3: M1 must be processed first".into(),
+            ));
+        }
+
         let tlv =
             TlvValues::decode(data).map_err(|e| CryptoError::PairingHandshake(e.to_string()))?;
+
+        let state = tlv
+            .get_type(TlvType::State)
+            .ok_or_else(|| CryptoError::PairingHandshake("Missing State".into()))?;
+        if state != [3] {
+            return Err(CryptoError::PairingHandshake("Unexpected State".into()));
+        }
 
         let pk_bytes = tlv
             .get_type(TlvType::PublicKey)
@@ -910,6 +937,48 @@ mod tests {
         assert!(m4.get_type(TlvType::Proof).is_none());
     }
 
+    #[test]
+    fn process_m1_rejects_unexpected_state() {
+        let mut server = SrpServer::new(None).unwrap();
+        let mut m1 = TlvValues::new();
+        m1.add(TlvType::State as u8, &[2]);
+        m1.add(TlvType::Method as u8, &[PAIRING_METHOD_PAIR_SETUP]);
+        m1.add(TlvType::Flags as u8, &[PAIRING_FLAGS_TRANSIENT]);
+        assert!(matches!(
+            server.process_m1(&m1.encode()),
+            Err(CryptoError::PairingHandshake(_))
+        ));
+    }
+
+    #[test]
+    fn process_m3_requires_m1_first_and_state_3() {
+        let mut server = SrpServer::new(None).unwrap();
+
+        let mut m3 = TlvValues::new();
+        m3.add(TlvType::State as u8, &[3]);
+        m3.add(TlvType::PublicKey as u8, &[0u8; 32]);
+        m3.add(TlvType::Proof as u8, &[0u8; 64]);
+        assert!(matches!(
+            server.process_m3(&m3.encode()),
+            Err(CryptoError::PairingHandshake(_))
+        ));
+
+        let mut m1 = TlvValues::new();
+        m1.add(TlvType::State as u8, &[1]);
+        m1.add(TlvType::Method as u8, &[PAIRING_METHOD_PAIR_SETUP]);
+        m1.add(TlvType::Flags as u8, &[PAIRING_FLAGS_TRANSIENT]);
+        server.process_m1(&m1.encode()).unwrap();
+
+        let mut bad_state_m3 = TlvValues::new();
+        bad_state_m3.add(TlvType::State as u8, &[2]);
+        bad_state_m3.add(TlvType::PublicKey as u8, &[0u8; 32]);
+        bad_state_m3.add(TlvType::Proof as u8, &[0u8; 64]);
+        assert!(matches!(
+            server.process_m3(&bad_state_m3.encode()),
+            Err(CryptoError::PairingHandshake(_))
+        ));
+    }
+
     /// C-verified: HKDF-SHA512 with known IKM (0x00..0x3f), salt, info.
     /// Generated from OpenSSL EVP_PKEY_HKDF.
     #[test]
@@ -1119,11 +1188,11 @@ mod tests {
         inner.add(TlvType::Signature as u8, &signature.to_bytes());
         let plaintext = inner.encode();
 
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = rand::random::<[u8; 32]>();
         hkdf_derive(
             client_shared.as_bytes(),
-            "Pair-Verify-Encrypt-Salt",
-            "Pair-Verify-Encrypt-Info",
+            PV_ENCRYPT_SALT,
+            PV_ENCRYPT_INFO,
             &mut derived_key,
         )
         .unwrap();

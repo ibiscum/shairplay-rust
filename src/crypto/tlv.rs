@@ -3,6 +3,8 @@
 //! Binary format: `[type: u8] [length: u8] [value: [u8; length]]`
 //! Values > 255 bytes are split into 255-byte chunks with the same type byte.
 
+const MAX_TLV_DECODE_BYTES: usize = 1024 * 1024;
+
 /// Well-known TLV types from the HomeKit pairing protocol.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +62,7 @@ impl TlvValues {
         self.entries.push((tag, value.to_vec()));
     }
 
-    /// Get a TLV value by raw tag number.
+    /// Get a TLV value by raw tag number (first insertion for duplicate tags).
     pub fn get(&self, tag: u8) -> Option<&[u8]> {
         self.entries
             .iter()
@@ -111,6 +113,10 @@ impl TlvValues {
 
     /// Parse binary TLV data. Adjacent chunks with the same type are concatenated.
     pub fn decode(data: &[u8]) -> Result<Self, TlvError> {
+        if data.len() > MAX_TLV_DECODE_BYTES {
+            return Err(TlvError::TooLarge);
+        }
+
         let mut values = Self::new();
         let mut i = 0;
         while i < data.len() {
@@ -147,6 +153,9 @@ pub enum TlvError {
     #[error("TLV data truncated")]
     /// TLV data was truncated (incomplete length field).
     Truncated,
+    #[error("TLV data too large")]
+    /// TLV input exceeded the maximum accepted decode size.
+    TooLarge,
 }
 
 #[cfg(test)]
@@ -270,6 +279,32 @@ mod tests {
 
         let decoded = TlvValues::decode(&encoded).unwrap();
         assert_eq!(decoded.get_all(3), vec![&[][..], &[0xAB][..]]);
+    }
+
+    #[test]
+    fn decode_rejects_input_over_size_limit() {
+        let oversized = vec![0u8; MAX_TLV_DECODE_BYTES + 1];
+        assert!(matches!(TlvValues::decode(&oversized), Err(TlvError::TooLarge)));
+    }
+
+    #[test]
+    fn decode_accepts_input_at_size_limit() {
+        let mut encoded = vec![3, 255];
+        encoded.extend_from_slice(&[0xAA; 255]);
+        while encoded.len() + 257 <= MAX_TLV_DECODE_BYTES {
+            encoded.push(3);
+            encoded.push(255);
+            encoded.extend_from_slice(&[0xAA; 255]);
+        }
+        let remaining = MAX_TLV_DECODE_BYTES - encoded.len();
+        if remaining >= 2 {
+            let payload_len = remaining - 2;
+            encoded.push(3);
+            encoded.push(payload_len as u8);
+            encoded.extend_from_slice(&vec![0xAA; payload_len]);
+        }
+        assert_eq!(encoded.len(), MAX_TLV_DECODE_BYTES);
+        assert!(TlvValues::decode(&encoded).is_ok());
     }
 
     // --- C-verified test vectors (generated from pair-tlv.c) ---

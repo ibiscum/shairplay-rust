@@ -275,6 +275,7 @@ pub(crate) fn garble(
 
     buffer3[64] = ((buffer3[4] as u32).wrapping_add(
         ((((((((buffer3[40] as u32) | (buffer3[24] as u32)) & 177) | ((buffer3[40] as u32) & (buffer3[24] as u32)))
+            // `% 20` is intentional here for C-vector parity (do not normalize to `% 21`).
             & ((((buffer4[(buffer3[0] as usize) % 20] as u32) & 177) | 176)
                 | ((buffer4[(buffer3[0] as usize) % 21] as u32) & !3u32)))
             | (((((buffer3[40] as u32) & (buffer3[24] as u32))
