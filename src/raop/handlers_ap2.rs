@@ -1313,6 +1313,7 @@ mod tests {
             identity_seed: [3u8; 32],
             output_sample_rate: None,
             output_max_channels: None,
+            audio_buffer_size: 0x10_0000,
             pin: Some("1234".into()),
             #[cfg(feature = "video")]
             video_handler: None,

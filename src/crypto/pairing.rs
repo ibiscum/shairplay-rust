@@ -7,8 +7,8 @@ use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret};
 use crate::crypto::aes::AesCtr;
 use crate::error::CryptoError;
 
-const SALT_KEY: &[u8] = b"Pair-Verify-AES-Key";
-const SALT_IV: &[u8] = b"Pair-Verify-AES-IV";
+const PAIR_VERIFY_AES_KEY_LABEL: &[u8] = b"Pair-Verify-AES-Key";
+const PAIR_VERIFY_AES_IV_LABEL: &[u8] = b"Pair-Verify-AES-IV";
 
 /// Long-lived pairing identity holding an Ed25519 keypair. Equivalent to pairing_t.
 pub struct Pairing {
@@ -67,20 +67,20 @@ pub struct PairingSession {
 }
 
 impl PairingSession {
-    fn derive_key_internal(&self, salt: &[u8], key_len: usize) -> Result<Vec<u8>, CryptoError> {
+    fn derive_key_internal(&self, label: &[u8], key_len: usize) -> Result<Vec<u8>, CryptoError> {
         if key_len > 64 {
             return Err(CryptoError::PairingHandshake("key_len > 64".into()));
         }
         let mut hasher = Sha512::new();
-        hasher.update(salt);
+        hasher.update(label);
         hasher.update(self.ecdh_secret);
         let hash = hasher.finalize();
         Ok(hash[..key_len].to_vec())
     }
 
     fn derive_aes(&self) -> Result<(AesCtr, [u8; 16], [u8; 16]), CryptoError> {
-        let k = self.derive_key_internal(SALT_KEY, 16)?;
-        let i = self.derive_key_internal(SALT_IV, 16)?;
+        let k = self.derive_key_internal(PAIR_VERIFY_AES_KEY_LABEL, 16)?;
+        let i = self.derive_key_internal(PAIR_VERIFY_AES_IV_LABEL, 16)?;
         let mut key = [0u8; 16];
         let mut iv = [0u8; 16];
         key.copy_from_slice(&k);

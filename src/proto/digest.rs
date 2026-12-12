@@ -158,20 +158,33 @@ fn split_quoted_csv(input: &str) -> Vec<&str> {
 mod tests {
     use super::*;
 
+    fn test_nonce() -> String {
+        generate_nonce(16)
+    }
+
+    fn different_nonce(base: &str) -> String {
+        loop {
+            let candidate = generate_nonce(base.len());
+            if candidate != base {
+                return candidate;
+            }
+        }
+    }
+
     #[test]
     fn validates_digest_with_mixed_case_scheme_and_spaced_keys() {
         let realm = "raop";
         let password = "secret";
-        let nonce = "0011223344556677";
+        let nonce = test_nonce();
         let method = "SETUP";
         let uri = "/stream";
         let username = "alice";
-        let response = get_response(username, realm, password, nonce, method, uri);
+        let response = get_response(username, realm, password, &nonce, method, uri);
         let auth = format!(
             "digest username = \"{username}\", realm=\"{realm}\", nonce=\"{nonce}\", uri=\"{uri}\", response=\"{response}\""
         );
 
-        assert!(is_valid(realm, password, nonce, method, uri, Some(&auth)));
+        assert!(is_valid(realm, password, &nonce, method, uri, Some(&auth)));
     }
 
     #[test]
@@ -184,27 +197,27 @@ mod tests {
     fn supports_commas_inside_quoted_values() {
         let realm = "raop";
         let password = "secret";
-        let nonce = "0011223344556677";
+        let nonce = test_nonce();
         let method = "POST";
         let uri = "/announce";
         let username = "alice,bob";
-        let response = get_response(username, realm, password, nonce, method, uri);
+        let response = get_response(username, realm, password, &nonce, method, uri);
         let auth = format!(
             "Digest username=\"{username}\",realm=\"{realm}\",nonce=\"{nonce}\",uri=\"{uri}\",response=\"{response}\""
         );
 
-        assert!(is_valid(realm, password, nonce, method, uri, Some(&auth)));
+        assert!(is_valid(realm, password, &nonce, method, uri, Some(&auth)));
     }
 
     #[test]
     fn rejects_missing_or_unquoted_required_parameters() {
         let realm = "raop";
         let password = "secret";
-        let nonce = "0011223344556677";
+        let nonce = test_nonce();
         let method = "POST";
         let uri = "/announce";
         let username = "alice";
-        let response = get_response(username, realm, password, nonce, method, uri);
+        let response = get_response(username, realm, password, &nonce, method, uri);
 
         let missing_response = format!(
             "Digest username=\"{username}\",realm=\"{realm}\",nonce=\"{nonce}\",uri=\"{uri}\""
@@ -212,7 +225,7 @@ mod tests {
         assert!(!is_valid(
             realm,
             password,
-            nonce,
+            &nonce,
             method,
             uri,
             Some(&missing_response)
@@ -221,18 +234,18 @@ mod tests {
         let unquoted = format!(
             "Digest username={username},realm=\"{realm}\",nonce=\"{nonce}\",uri=\"{uri}\",response=\"{response}\""
         );
-        assert!(!is_valid(realm, password, nonce, method, uri, Some(&unquoted)));
+        assert!(!is_valid(realm, password, &nonce, method, uri, Some(&unquoted)));
     }
 
     #[test]
     fn rejects_mismatched_realm_nonce_or_uri() {
         let realm = "raop";
         let password = "secret";
-        let nonce = "0011223344556677";
+        let nonce = test_nonce();
         let method = "SET_PARAMETER";
         let uri = "/stream";
         let username = "alice";
-        let response = get_response(username, realm, password, nonce, method, uri);
+        let response = get_response(username, realm, password, &nonce, method, uri);
 
         let wrong_realm = format!(
             "Digest username=\"{username}\",realm=\"other\",nonce=\"{nonce}\",uri=\"{uri}\",response=\"{response}\""
@@ -240,19 +253,20 @@ mod tests {
         assert!(!is_valid(
             realm,
             password,
-            nonce,
+            &nonce,
             method,
             uri,
             Some(&wrong_realm)
         ));
 
+        let wrong_nonce_val = different_nonce(&nonce);
         let wrong_nonce = format!(
-            "Digest username=\"{username}\",realm=\"{realm}\",nonce=\"deadbeef\",uri=\"{uri}\",response=\"{response}\""
+            "Digest username=\"{username}\",realm=\"{realm}\",nonce=\"{wrong_nonce_val}\",uri=\"{uri}\",response=\"{response}\""
         );
         assert!(!is_valid(
             realm,
             password,
-            nonce,
+            &nonce,
             method,
             uri,
             Some(&wrong_nonce)
@@ -264,7 +278,7 @@ mod tests {
         assert!(!is_valid(
             realm,
             password,
-            nonce,
+            &nonce,
             method,
             uri,
             Some(&wrong_uri)
@@ -275,10 +289,10 @@ mod tests {
     fn rejects_method_mismatch_even_when_other_fields_match() {
         let realm = "raop";
         let password = "secret";
-        let nonce = "0011223344556677";
+        let nonce = test_nonce();
         let uri = "/stream";
         let username = "alice";
-        let response = get_response(username, realm, password, nonce, "GET", uri);
+        let response = get_response(username, realm, password, &nonce, "GET", uri);
         let auth = format!(
             "Digest username=\"{username}\",realm=\"{realm}\",nonce=\"{nonce}\",uri=\"{uri}\",response=\"{response}\""
         );
@@ -286,7 +300,7 @@ mod tests {
         assert!(!is_valid(
             realm,
             password,
-            nonce,
+            &nonce,
             "POST",
             uri,
             Some(&auth)

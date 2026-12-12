@@ -1242,8 +1242,8 @@ mod tests {
         let mut derived_key = [0u8; 32];
         hkdf_derive(
             client_shared.as_bytes(),
-            "Pair-Verify-Encrypt-Salt",
-            "Pair-Verify-Encrypt-Info",
+            PV_ENCRYPT_SALT,
+            PV_ENCRYPT_INFO,
             &mut derived_key,
         )
         .unwrap();
@@ -1299,8 +1299,8 @@ mod tests {
         let mut derived_key = [0u8; 32];
         hkdf_derive(
             client_shared.as_bytes(),
-            "Pair-Verify-Encrypt-Salt",
-            "Pair-Verify-Encrypt-Info",
+            PV_ENCRYPT_SALT,
+            PV_ENCRYPT_INFO,
             &mut derived_key,
         )
         .unwrap();

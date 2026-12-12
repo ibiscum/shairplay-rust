@@ -73,6 +73,7 @@ thiserror = "2"
 # Logging
 tracing = "0.1"
 zeroize = { version = "1", features = ["zeroize_derive"] }
+libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 astro-dnssd = "0.3"

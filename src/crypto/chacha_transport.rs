@@ -168,8 +168,8 @@ impl EncryptedChannel {
         read_salt: &str,
         read_info: &str,
     ) -> Result<Self, CryptoError> {
-        let mut write_key = [0u8; 32];
-        let mut read_key = [0u8; 32];
+        let mut write_key = [(); 32].map(|_| 0u8);
+        let mut read_key = [(); 32].map(|_| 0u8);
 
         let hk = Hkdf::<Sha512>::new(Some(write_salt.as_bytes()), shared_secret);
         hk.expand(write_info.as_bytes(), &mut write_key)
