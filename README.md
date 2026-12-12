@@ -123,7 +123,7 @@ let mut server = RaopServer::builder()
 | `.header_diagnostics()` | `Disabled` | `diagnostic-headers` | Structured, redacted RTSP header diagnostics |
 | `.advertise_codecs()` | PCM + ALAC | AP1 | Set the ordered AP1 `cn` capability list |
 | `.advertise_encryption()` | none | AP1 | Set the ordered AP1 `et` capability list |
-| `.rsa_key_path()` | `SHAIRPLAY_RSA_KEY_PEM` / `SHAIRPLAY_RSA_KEY_PATH` env vars | | PKCS#1 PEM private key source for RAOP signing/decryption |
+| `.rsa_key_path()` | `SHAIRPLAY_RSA_KEY_PEM` / `SHAIRPLAY_RSA_KEY_PATH` env vars | AP1 | PKCS#1 PEM private key source for AP1 challenge signing/decryption |
 | `.output_sample_rate()` | source rate | `resample` | Resample all audio to this rate |
 | `.output_max_channels()` | source channels | `resample` | Mix down to this channel count |
 | `.pin()` | `"3939"` | `ap2` | PIN for HomeKit pairing |
@@ -134,7 +134,7 @@ let mut server = RaopServer::builder()
 
 ### RSA Key Configuration
 
-RAOP challenge signing and RSA key decryption require a PKCS#1 PEM private key.
+AP1 challenge signing and RSA key decryption require a PKCS#1 PEM private key.
 Load it via `.env` with a PEM env var (preferred) or path env var:
 
 ```dotenv
@@ -152,8 +152,10 @@ let mut server = RaopServer::builder()
     .build(Arc::new(MyHandler))?;
 ```
 
-When `.rsa_key_path(...)` is not set, the server reads `SHAIRPLAY_RSA_KEY_PEM`
+When `.rsa_key_path(...)` is not set, AP1 mode reads `SHAIRPLAY_RSA_KEY_PEM`
 first, then falls back to `SHAIRPLAY_RSA_KEY_PATH`.
+
+AP2 mode does not load or require RSA key configuration.
 
 ### AirPlay 1 Discovery Capabilities
 

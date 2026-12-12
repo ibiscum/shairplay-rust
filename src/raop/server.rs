@@ -18,7 +18,7 @@ fn load_rsakey(path_override: Option<&Path>) -> Result<Arc<RsaKey>, ShairplayErr
     // library key resolution only reads explicit env/path inputs.
     let rsakey = RsaKey::from_env(path_override).map_err(|_| {
         ServerError::InvalidConfiguration(
-            "missing/invalid RSA key: set SHAIRPLAY_RSA_KEY_PEM or SHAIRPLAY_RSA_KEY_PATH",
+            "missing/invalid AP1 RSA key: set SHAIRPLAY_RSA_KEY_PEM or SHAIRPLAY_RSA_KEY_PATH",
         )
     })?;
     Ok(Arc::new(rsakey))
@@ -243,10 +243,11 @@ impl RaopServerBuilder {
         self
     }
 
-    /// Set the RSA private key file path used for RAOP challenge signing/decryption.
+    /// Set the RSA private key file path used for AP1 challenge signing/decryption.
     ///
     /// The file must contain a PKCS#1 PEM private key. If unset, the builder
     /// reads `SHAIRPLAY_RSA_KEY_PEM` or `SHAIRPLAY_RSA_KEY_PATH` from the environment.
+    /// AP2 mode does not load or require this key.
     pub fn rsa_key_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.rsa_key_path = Some(path.into());
         self
@@ -318,7 +319,14 @@ impl RaopServerBuilder {
             .into());
         }
         let ap1_advertisement = Ap1Advertisement::try_new(self.ap1_codecs, self.ap1_encryption)?;
-        let rsakey = load_rsakey(self.rsa_key_path.as_deref())?;
+        #[cfg(feature = "ap2")]
+        let rsakey = if self.mode == AirPlayMode::AirPlay1 {
+            Some(load_rsakey(self.rsa_key_path.as_deref())?)
+        } else {
+            None
+        };
+        #[cfg(not(feature = "ap2"))]
+        let rsakey = Some(load_rsakey(self.rsa_key_path.as_deref())?);
         let pairing = Arc::new(Pairing::generate()?);
         let hwaddr = match self.hwaddr {
             Some(addr) if addr.len() == super::MAX_HWADDR_LEN => addr,
@@ -442,7 +450,9 @@ impl RaopServer {
 
         if std::env::var("CI").is_err() {
             let info = self.service_info();
-            let mdns_plan = crate::net::mdns_scope::plan(&crate::net::mdns_scope::MdnsScope::from_bind(&self.bind))?;
+            let mdns_plan = crate::net::mdns_scope::plan(
+                &crate::net::mdns_scope::MdnsScope::from_bind(&self.bind),
+            )?;
             let mut mdns = MdnsService::new(mdns_plan.as_ref())?;
             tracing::debug!(applied = ?mdns.applied(), "mDNS scope applied");
             mdns.register_raop(&info)?;

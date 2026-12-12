@@ -1093,7 +1093,14 @@ fn find_volume_scalar(value: &plist::Value) -> Option<f64> {
         }
 
         // Restrict deep search to typical AP2 command payload containers.
-        for key in ["params", "value", "args", "arguments", "command", "commandParams"] {
+        for key in [
+            "params",
+            "value",
+            "args",
+            "arguments",
+            "command",
+            "commandParams",
+        ] {
             let Some(entry) = dict.get(key) else {
                 continue;
             };
@@ -1302,7 +1309,7 @@ mod tests {
 
     fn test_connection_with_handler(handler: Arc<dyn AudioHandler>) -> RaopConnection {
         let shared = Arc::new(RaopShared {
-            rsakey: test_rsa_key_arc(),
+            rsakey: Some(test_rsa_key_arc()),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr: vec![0x10, 0x20, 0x30, 0x40, 0x50, 0x60],
             password: String::new(),
@@ -1439,7 +1446,12 @@ mod tests {
         assert!(recorded.is_empty());
     }
 
-    fn request_with_body(method: &str, url: &str, body: &[u8], content_type: Option<&str>) -> HttpRequest {
+    fn request_with_body(
+        method: &str,
+        url: &str,
+        body: &[u8],
+        content_type: Option<&str>,
+    ) -> HttpRequest {
         let mut req = HttpRequest::new();
         let ct_header = content_type
             .map(|ct| format!("Content-Type: {ct}\r\n"))
@@ -1473,9 +1485,13 @@ mod tests {
         assert!(headers.starts_with("POST /command RTSP/1.0\r\n"));
         assert!(headers.contains("Content-Type: application/x-apple-binary-plist"));
 
-        let plist: plist::Value = plist::from_bytes(&msg[header_end..]).expect("valid binary plist");
+        let plist: plist::Value =
+            plist::from_bytes(&msg[header_end..]).expect("valid binary plist");
         let dict = plist.as_dictionary().expect("plist dictionary");
-        assert_eq!(dict.get("type").and_then(|v| v.as_string()), Some("updateInfo"));
+        assert_eq!(
+            dict.get("type").and_then(|v| v.as_string()),
+            Some("updateInfo")
+        );
         assert!(dict.get("value").and_then(|v| v.as_dictionary()).is_some());
     }
 
@@ -1487,7 +1503,8 @@ mod tests {
             .position(|w| w == b"\r\n\r\n")
             .expect("rtsp header terminator")
             + 4;
-        let plist: plist::Value = plist::from_bytes(&msg[header_end..]).expect("valid binary plist");
+        let plist: plist::Value =
+            plist::from_bytes(&msg[header_end..]).expect("valid binary plist");
         let dict = plist.as_dictionary().expect("plist dictionary");
         let value = dict
             .get("value")
@@ -1521,9 +1538,7 @@ mod tests {
             crate::raop::config::ap2_status_flags(true, false)
         );
 
-        conn.shared
-            .pairing_store
-            .put("client", [7u8; 32]);
+        conn.shared.pairing_store.put("client", [7u8; 32]);
 
         let mut resp_paired = HttpResponse::new("RTSP/1.0", 200, "OK");
         let body_paired = handle_info(&mut conn, &req, &mut resp_paired).expect("info body");
@@ -1578,7 +1593,10 @@ mod tests {
             .first()
             .and_then(|v| v.as_dictionary())
             .expect("first stream dictionary");
-        assert_eq!(first.get("type").and_then(|v| v.as_signed_integer()), Some(103));
+        assert_eq!(
+            first.get("type").and_then(|v| v.as_signed_integer()),
+            Some(103)
+        );
 
         let wire = String::from_utf8(resp2.get_data().to_vec()).unwrap();
         assert!(wire.contains("Content-Type: application/x-apple-binary-plist"));
@@ -1593,12 +1611,23 @@ mod tests {
         let mut dict = plist::Dictionary::new();
         dict.insert("rate".into(), plist::Value::Integer(1_i64.into()));
         dict.insert("rtpTime".into(), plist::Value::Integer(12345_i64.into()));
-        dict.insert("networkTimeSecs".into(), plist::Value::Integer(7_i64.into()));
-        dict.insert("networkTimeFrac".into(), plist::Value::Integer((1_u64 << 32).into()));
+        dict.insert(
+            "networkTimeSecs".into(),
+            plist::Value::Integer(7_i64.into()),
+        );
+        dict.insert(
+            "networkTimeFrac".into(),
+            plist::Value::Integer((1_u64 << 32).into()),
+        );
         let mut body = Vec::new();
         plist::to_writer_binary(&mut body, &plist::Value::Dictionary(dict)).unwrap();
 
-        let req = request_with_body("POST", "/setrateanchorti", &body, Some("application/x-apple-binary-plist"));
+        let req = request_with_body(
+            "POST",
+            "/setrateanchorti",
+            &body,
+            Some("application/x-apple-binary-plist"),
+        );
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
         assert!(handle_set_rate_anchor_time(&mut conn, &req, &mut resp).is_none());
 
@@ -1658,8 +1687,11 @@ mod tests {
         conn.playout_cmd = Some(tx);
 
         let mut body = Vec::new();
-        plist::to_writer_binary(&mut body, &plist::Value::Dictionary(plist::Dictionary::new()))
-            .unwrap();
+        plist::to_writer_binary(
+            &mut body,
+            &plist::Value::Dictionary(plist::Dictionary::new()),
+        )
+        .unwrap();
         let req = request_with_body(
             "POST",
             "/flushbuffered",
@@ -1696,13 +1728,21 @@ mod tests {
         );
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
         assert!(handle_set_rate_anchor_time(&mut conn, &req, &mut resp).is_none());
-        assert!(rx.try_recv().is_err(), "invalid payload must not queue commands");
+        assert!(
+            rx.try_recv().is_err(),
+            "invalid payload must not queue commands"
+        );
     }
 
     #[test]
     fn handle_setup_rejects_invalid_plist_and_disconnects() {
         let mut conn = test_connection();
-        let req = request_with_body("SETUP", "*", b"not-a-plist", Some("application/x-apple-binary-plist"));
+        let req = request_with_body(
+            "SETUP",
+            "*",
+            b"not-a-plist",
+            Some("application/x-apple-binary-plist"),
+        );
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
 
         assert!(handle_setup(&mut conn, &req, &mut resp).is_none());
@@ -1719,7 +1759,8 @@ mod tests {
         stream.insert("audioFormat".into(), plist::Value::Integer(0_i64.into()));
         stream.insert("shk".into(), plist::Value::Data(vec![7u8; 32]));
 
-        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)]).expect("96 setup should succeed");
+        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)])
+            .expect("96 setup should succeed");
         let streams = resp
             .get("streams")
             .and_then(|v| v.as_array())
@@ -1729,7 +1770,12 @@ mod tests {
             .and_then(|v| v.as_dictionary())
             .expect("first stream dictionary");
         assert_eq!(s0.get("type").and_then(|v| v.as_signed_integer()), Some(96));
-        assert!(s0.get("dataPort").and_then(|v| v.as_unsigned_integer()).unwrap_or(0) > 0);
+        assert!(
+            s0.get("dataPort")
+                .and_then(|v| v.as_unsigned_integer())
+                .unwrap_or(0)
+                > 0
+        );
         assert!(
             s0.get("controlPort")
                 .and_then(|v| v.as_unsigned_integer())
@@ -1752,7 +1798,8 @@ mod tests {
         stream.insert("audioFormat".into(), plist::Value::Integer(0_i64.into()));
         stream.insert("shk".into(), plist::Value::Data(vec![9u8; 32]));
 
-        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)]).expect("103 setup should succeed");
+        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)])
+            .expect("103 setup should succeed");
         let streams = resp
             .get("streams")
             .and_then(|v| v.as_array())
@@ -1761,8 +1808,16 @@ mod tests {
             .first()
             .and_then(|v| v.as_dictionary())
             .expect("first stream dictionary");
-        assert_eq!(s0.get("type").and_then(|v| v.as_signed_integer()), Some(103));
-        assert!(s0.get("dataPort").and_then(|v| v.as_unsigned_integer()).unwrap_or(0) > 0);
+        assert_eq!(
+            s0.get("type").and_then(|v| v.as_signed_integer()),
+            Some(103)
+        );
+        assert!(
+            s0.get("dataPort")
+                .and_then(|v| v.as_unsigned_integer())
+                .unwrap_or(0)
+                > 0
+        );
         assert_eq!(
             s0.get("audioBufferSize")
                 .and_then(|v| v.as_signed_integer()),
@@ -1783,7 +1838,8 @@ mod tests {
         stream.insert("type".into(), plist::Value::Integer(130_i64.into()));
         stream.insert("seed".into(), plist::Value::Integer(1_i64.into()));
 
-        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)]).expect("130 setup should succeed");
+        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)])
+            .expect("130 setup should succeed");
         let streams = resp
             .get("streams")
             .and_then(|v| v.as_array())
@@ -1792,8 +1848,16 @@ mod tests {
             .first()
             .and_then(|v| v.as_dictionary())
             .expect("first stream dictionary");
-        assert_eq!(s0.get("streamID").and_then(|v| v.as_signed_integer()), Some(1));
-        assert!(s0.get("dataPort").and_then(|v| v.as_unsigned_integer()).unwrap_or(0) > 0);
+        assert_eq!(
+            s0.get("streamID").and_then(|v| v.as_signed_integer()),
+            Some(1)
+        );
+        assert!(
+            s0.get("dataPort")
+                .and_then(|v| v.as_unsigned_integer())
+                .unwrap_or(0)
+                > 0
+        );
         assert!(
             s0.get("controlPort")
                 .and_then(|v| v.as_unsigned_integer())
@@ -1808,7 +1872,8 @@ mod tests {
         let mut stream = plist::Dictionary::new();
         stream.insert("type".into(), plist::Value::Integer(130_i64.into()));
 
-        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)]).expect("130 setup should succeed");
+        let resp = setup_streams(&mut conn, &[plist::Value::Dictionary(stream)])
+            .expect("130 setup should succeed");
         let streams = resp
             .get("streams")
             .and_then(|v| v.as_array())
@@ -1817,7 +1882,10 @@ mod tests {
             .first()
             .and_then(|v| v.as_dictionary())
             .expect("first stream dictionary");
-        assert_eq!(s0.get("streamID").and_then(|v| v.as_signed_integer()), Some(1));
+        assert_eq!(
+            s0.get("streamID").and_then(|v| v.as_signed_integer()),
+            Some(1)
+        );
         assert!(s0.get("dataPort").is_none());
         assert!(
             s0.get("controlPort")
@@ -1843,7 +1911,10 @@ mod tests {
             .first()
             .and_then(|v| v.as_dictionary())
             .expect("first stream dictionary");
-        assert_eq!(s0.get("type").and_then(|v| v.as_signed_integer()), Some(120));
+        assert_eq!(
+            s0.get("type").and_then(|v| v.as_signed_integer()),
+            Some(120)
+        );
         assert!(s0.get("dataPort").is_none());
         assert!(
             s0.get("controlPort")
@@ -1876,7 +1947,12 @@ mod tests {
         let mut body = Vec::new();
         plist::to_writer_binary(&mut body, &plist::Value::Dictionary(dict)).unwrap();
 
-        let req = request_with_body("SETUP", "*", &body, Some("application/x-apple-binary-plist"));
+        let req = request_with_body(
+            "SETUP",
+            "*",
+            &body,
+            Some("application/x-apple-binary-plist"),
+        );
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
         assert!(handle_setup(&mut conn, &req, &mut resp).is_none());
         assert!(resp.get_disconnect());
@@ -1905,10 +1981,7 @@ mod tests {
         conn.local_addr = vec![127, 0, 0, 1];
 
         let mut dict = plist::Dictionary::new();
-        dict.insert(
-            "timingProtocol".into(),
-            plist::Value::String("PTP".into()),
-        );
+        dict.insert("timingProtocol".into(), plist::Value::String("PTP".into()));
 
         let resp = setup_initial(&mut conn, &dict).expect("ptp setup should succeed");
         let tpi = resp
@@ -1937,13 +2010,11 @@ mod tests {
         let dict = plist::Dictionary::new();
         let resp = setup_initial(&mut conn, &dict).expect("initial setup should succeed");
         assert_eq!(
-            resp.get("eventPort")
-                .and_then(|v| v.as_unsigned_integer()),
+            resp.get("eventPort").and_then(|v| v.as_unsigned_integer()),
             Some(0)
         );
         assert_eq!(
-            resp.get("timingPort")
-                .and_then(|v| v.as_unsigned_integer()),
+            resp.get("timingPort").and_then(|v| v.as_unsigned_integer()),
             Some(0)
         );
     }
@@ -1959,7 +2030,8 @@ mod tests {
         );
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
 
-        let out = handle_pair_setup(&mut conn, &req, &mut resp).expect("legacy pair-setup should return key");
+        let out = handle_pair_setup(&mut conn, &req, &mut resp)
+            .expect("legacy pair-setup should return key");
         assert_eq!(out.len(), 32);
         assert!(conn.srp_server.is_none());
     }
@@ -1978,7 +2050,8 @@ mod tests {
         );
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
 
-        let out = handle_pair_setup(&mut conn, &req, &mut resp).expect("should return pairing error TLV");
+        let out =
+            handle_pair_setup(&mut conn, &req, &mut resp).expect("should return pairing error TLV");
         let decoded = crate::crypto::tlv::TlvValues::decode(&out).expect("valid tlv");
         assert_eq!(decoded.get(6), Some(&[2u8][..]));
         assert_eq!(decoded.get(7), Some(&[2u8][..]));
@@ -1998,7 +2071,10 @@ mod tests {
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
 
         let out = handle_pair_verify(&mut conn, &req, &mut resp);
-        assert!(out.is_some(), "legacy AP1 pair-verify M1 should produce M2 reply");
+        assert!(
+            out.is_some(),
+            "legacy AP1 pair-verify M1 should produce M2 reply"
+        );
         assert!(conn.pair_verify.is_none());
         assert!(conn.ap2_shared_secret.is_none());
     }

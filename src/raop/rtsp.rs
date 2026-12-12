@@ -257,10 +257,8 @@ pub(crate) fn dispatch(conn: &mut RaopConnection, request: &HttpRequest) -> Http
 
     // --- Middleware: Apple-Challenge ---
     if let Some(challenge) = request.header("Apple-Challenge")
-        && let Ok(sig) =
-            conn.shared
-                .rsakey
-                .sign_challenge(challenge, &conn.local_addr, &conn.shared.hwaddr)
+        && let Some(rsakey) = conn.shared.rsakey.as_ref()
+        && let Ok(sig) = rsakey.sign_challenge(challenge, &conn.local_addr, &conn.shared.hwaddr)
     {
         response.add_header("Apple-Response", &sig);
     }

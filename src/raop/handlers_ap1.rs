@@ -180,7 +180,11 @@ pub(crate) fn handle_fp_setup(
 /// Recover the AES session key from an `a=fpaeskey` SDP attribute.
 #[cfg(feature = "fairplay")]
 fn decrypt_fpaeskey(conn: &mut RaopConnection, fp_key_str: &str) -> Option<Vec<u8>> {
-    match conn.shared.rsakey.decode(fp_key_str) {
+    let Some(rsakey) = conn.shared.rsakey.as_ref() else {
+        tracing::warn!("ANNOUNCE fpaeskey rejected: RSA key unavailable in this mode");
+        return None;
+    };
+    match rsakey.decode(fp_key_str) {
         Ok(fp_data) if fp_data.len() == 72 => {
             let input: &[u8; 72] = fp_data.as_slice().try_into().ok()?;
             match conn.fairplay.decrypt(input) {
@@ -268,7 +272,12 @@ pub(crate) fn handle_announce(
 
     // Decrypt AES key from RSA or FairPlay
     let key_bytes = if let Some(rsa_key_str) = rsa_key {
-        match conn.shared.rsakey.decrypt(rsa_key_str) {
+        let Some(rsakey) = conn.shared.rsakey.as_ref() else {
+            tracing::warn!("ANNOUNCE rsaaeskey supplied but RSA key is unavailable");
+            response.set_disconnect(true);
+            return None;
+        };
+        match rsakey.decrypt(rsa_key_str) {
             Ok(k) => Some(k),
             Err(e) => {
                 tracing::warn!("ANNOUNCE rsaaeskey decrypt failed: {e}");
@@ -298,9 +307,13 @@ pub(crate) fn handle_announce(
         aeskey.copy_from_slice(&key_bytes[..16]);
 
         // An encrypted stream carries `a=aesiv`; require it to decode cleanly.
-        let iv_ok = aesiv_str
-            .and_then(|iv_str| conn.shared.rsakey.decode(iv_str).ok())
-            .filter(|iv| iv.len() >= 16);
+        let iv_ok = aesiv_str.and_then(|iv_str| {
+            conn.shared
+                .rsakey
+                .as_ref()
+                .and_then(|key| key.decode(iv_str).ok())
+        });
+        let iv_ok = iv_ok.filter(|iv| iv.len() >= 16);
         let Some(iv_bytes) = iv_ok else {
             tracing::warn!("ANNOUNCE: encryption negotiated but aesiv missing/malformed; aborting");
             response.set_disconnect(true);
@@ -522,7 +535,7 @@ mod tests {
 
     fn test_connection(handler: Arc<RecordingHandler>) -> RaopConnection {
         let shared = Arc::new(RaopShared {
-            rsakey: test_rsa_key_arc(),
+            rsakey: Some(test_rsa_key_arc()),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr: vec![0u8; 6],
             password: String::new(),
@@ -739,7 +752,7 @@ mod ap2_tests {
 
     fn test_connection(handler: Arc<RecordingHandler>, local_addr: Vec<u8>) -> RaopConnection {
         let shared = Arc::new(RaopShared {
-            rsakey: test_rsa_key_arc(),
+            rsakey: Some(test_rsa_key_arc()),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr: vec![0, 1, 2, 3, 4, 5],
             password: String::new(),
@@ -832,7 +845,10 @@ mod ap2_tests {
                 .to_vec(),
         );
         let bind = bind_addr_for(&conn);
-        assert_eq!(bind.ip(), std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED));
+        assert_eq!(
+            bind.ip(),
+            std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
+        );
         assert_eq!(bind.port(), 0);
     }
 

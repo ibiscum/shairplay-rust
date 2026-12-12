@@ -894,3 +894,30 @@ fn server_build_generates_and_persists_random_identity() {
         "build() should generate and persist an identity seed when the store has none"
     );
 }
+
+#[cfg(feature = "ap2")]
+#[test]
+fn server_build_ap2_mode_does_not_require_rsa_key_configuration() {
+    use shairplay::{AirPlayMode, AudioFormat, AudioHandler, AudioSession, RaopServer};
+    use std::sync::Arc;
+
+    struct NoopHandler;
+    impl AudioHandler for NoopHandler {
+        fn audio_init(&self, _f: AudioFormat) -> Box<dyn AudioSession> {
+            Box::new(NoopSession)
+        }
+    }
+    struct NoopSession;
+    impl AudioSession for NoopSession {
+        fn audio_process(&mut self, _: &[f32]) {}
+    }
+
+    let server = RaopServer::builder()
+        .mode(AirPlayMode::AirPlay2)
+        .name("NoRSARequiredInAP2")
+        .build(Arc::new(NoopHandler));
+    assert!(
+        server.is_ok(),
+        "AP2 mode should not require RSA key configuration"
+    );
+}

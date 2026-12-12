@@ -14,6 +14,7 @@
 * **build/cargo-lock:** fix malformed duplicated `version`/`checksum` keys in `Cargo.lock` (`pin-project-lite`, `serde`, `serde_core`, `serde_derive`) so cargo can parse lockfile again
 * **cla-checker/workflow/docs:** add fork-safety guardrails so contribution-license status publishing is allowlisted to `ibiscum/shairplay-rust` by default, with explicit override for intentional upstream writes
 * **cla-checker:** set CLA owner exemption account to `ibiscum` for this fork (and align checker tests) instead of upstream maintainer account
+* **raop/ap2:** stop requiring RSA key env configuration in AP2 mode; load RSA key only for AP1 mode and make shared RSA state optional for AP2-only startup
 
 ## 0.10.1-ibiscum.1 (2026-12-12)
 

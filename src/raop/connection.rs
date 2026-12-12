@@ -16,7 +16,11 @@ use std::sync::Arc;
 
 /// Shared state passed to each connection.
 pub(crate) struct RaopShared {
-    pub(crate) rsakey: Arc<RsaKey>,
+    /// RSA key used by AP1 challenge/signing/decryption paths.
+    ///
+    /// In AP2 mode this is intentionally absent so AP2 startup does not require
+    /// `SHAIRPLAY_RSA_KEY_PEM`/`SHAIRPLAY_RSA_KEY_PATH`.
+    pub(crate) rsakey: Option<Arc<RsaKey>>,
     pub(crate) pairing: Arc<Pairing>,
     pub(crate) hwaddr: Vec<u8>,
     pub(crate) password: String,
@@ -299,16 +303,15 @@ impl ConnectionHandler for RaopConnectionHandler {
 
     fn after_response(&mut self) {
         #[cfg(feature = "ap2")]
-        if self.cipher.is_none()
-            && self.pending_encrypt_activation
-        {
+        if self.cipher.is_none() && self.pending_encrypt_activation {
             self.pending_encrypt_activation = false;
             if let Some(secret) = &self.conn.ap2_shared_secret {
                 tracing::debug!(
                     secret_len = secret.len(),
                     "Activating cipher from pending shared secret"
                 );
-                match crate::crypto::chacha_transport::EncryptedChannel::control(secret.as_slice()) {
+                match crate::crypto::chacha_transport::EncryptedChannel::control(secret.as_slice())
+                {
                     Ok(ch) => {
                         tracing::info!("Encrypted RTSP transport activated");
                         self.cipher = Some(ch);

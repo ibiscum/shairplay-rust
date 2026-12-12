@@ -292,7 +292,7 @@ mod tests {
     fn test_connection(hls_handler: Option<Arc<dyn HlsHandler>>) -> RaopConnection {
         let hwaddr = vec![0x10, 0x20, 0x30, 0x40, 0x50, 0x60];
         let shared = Arc::new(RaopShared {
-            rsakey: test_rsa_key_arc(),
+            rsakey: Some(test_rsa_key_arc()),
             pairing: Arc::new(Pairing::generate().unwrap()),
             hwaddr,
             password: String::new(),

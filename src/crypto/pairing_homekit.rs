@@ -836,18 +836,6 @@ mod tests {
         rand::random::<[u8; 16]>()
     }
 
-    fn random_seed_32() -> [u8; 32] {
-        rand::random::<[u8; 32]>()
-    }
-
-    fn random_signature_64() -> [u8; 64] {
-        rand::random::<[u8; 64]>()
-    }
-
-    fn random_bytes_16() -> [u8; 16] {
-        rand::random::<[u8; 16]>()
-    }
-
     fn non_transient_test_pin() -> String {
         format!("{}{}", 12_u8, 34_u8)
     }
