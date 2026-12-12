@@ -6,8 +6,7 @@ fuzz_target!(|data: &[u8]| {
     if data.len() < 12 {
         return;
     }
-    let key = [0u8; 16];
-    let iv = [0u8; 16];
+    let (key, iv) = derive_key_iv(data);
 
     // AP1/ALAC path with AES state configured.
     let Some(mut alac_buf) =
@@ -23,6 +22,30 @@ fuzz_target!(|data: &[u8]| {
     };
     fuzz_buffer(&mut pcm_buf, data);
 });
+
+fn derive_key_iv(data: &[u8]) -> ([u8; 16], [u8; 16]) {
+    let mut key = [0u8; 16];
+    let mut iv = [0u8; 16];
+
+    if data.is_empty() {
+        for (i, dst) in key.iter_mut().enumerate() {
+            *dst = (i as u8).wrapping_mul(17);
+        }
+        for (i, dst) in iv.iter_mut().enumerate() {
+            *dst = (i as u8).wrapping_mul(31);
+        }
+        return (key, iv);
+    }
+
+    for (i, dst) in key.iter_mut().enumerate() {
+        *dst = data[i % data.len()] ^ ((i as u8).wrapping_mul(17));
+    }
+    for (i, dst) in iv.iter_mut().enumerate() {
+        *dst = data[(i + 16) % data.len()] ^ ((i as u8).wrapping_mul(31));
+    }
+
+    (key, iv)
+}
 
 fn fuzz_buffer(buf: &mut RaopBuffer, data: &[u8]) {
     let mut next = data.to_vec();

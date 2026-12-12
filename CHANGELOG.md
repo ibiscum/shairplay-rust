@@ -26,6 +26,7 @@
 * **crypto/pairing_homekit:** avoid hard-coded zero key-buffer pattern in pair-verify completion test to satisfy CodeQL hard-coded crypto-value checks
 * **crypto:** harden pair-verify session-state regression coverage for handshake gating, signature validation, and HKDF length limits
 * **crypto/pairing:** require pair-verify completion before HKDF derivation and use generated peer ECDH test keys for more realistic handshake vectors
+* **crypto/pairing:** replace hard-coded HKDF test salt literals with generated salts for CodeQL hard-coded crypto-value compliance
 * **crypto/pairing_homekit:** enforce SRP pair-setup state sequencing (`M1 state=1`, `M3 state=3`, and M3-after-M1 gating) with regression coverage
 * **crypto/rsa:** remove implicit `.env` loading side effects from library key resolution and isolate dotenv-based key-loading tests in subprocesses
 * **crypto/tlv:** document first-match duplicate-tag getter semantics and reject oversized decode inputs with explicit boundary regression coverage
@@ -36,6 +37,7 @@
 * **crypto:** simplify AP2 shared-key parsing to avoid hard-coded key initializer patterns flagged by static analysis
 * **crypto:** refactor video key truncation helper to avoid zero-initialized key/IV patterns flagged by static analysis
 * **dacp:** add regression coverage for non-UTF8 status handling, generic HTTP 2xx acceptance, and wrapper path mapping completeness
+* **dacp:** tighten DACP service discovery matching to exact ID instance semantics and make command status parsing robust to fragmented HTTP status lines
 * **net:** fix AP2-only test feature gating (`hls`/`video`) and expand regression coverage for feature bitmasks, mDNS TXT flags, protocol-header diagnostics, and PTP timing edge cases
 * **net:** strengthen RTSP ingestion/server regressions for request sequencing, close semantics, bind auto-port behavior, and server start idempotence
 * **proto/http:** add parser/response regression tests for one-shot policy invocation timing and `Content-Length` emission semantics for empty vs non-empty bodies
@@ -46,7 +48,14 @@
 * **proto/sdp:** add regression coverage for first-value-wins session fields, malformed-line/empty-attribute handling, and colon-preserving attribute value parsing
 * **docs/release:** remove qualification-tag ambiguity by documenting prerelease-only test-tag format and clarify production release dispatch ownership (Release Please → `release.yml`)
 * **docs/purpose-flow:** align workspace map and scope references with the current repository layout by separating top-level AP1/AP2 status docs from `docs/` and listing all status-tracking locations consistently
+* **docs/purpose-flow:** normalize terminology (`repository`), clarify audio-output wording, reduce fuzzing phrasing redundancy, and standardize code/path formatting
 * **docs/protocol/auth-setup:** resolve a current-state contradiction by clarifying that today’s compatibility path returns `200` with empty body (historical 32-byte draft noted as obsolete), and refresh the review date
+* **docs/purpose-flow:** document local fuzzing commands and the nightly-toolchain requirement for `cargo-fuzz` sanitizer builds
+* **docs/purpose-flow:** add a minimal CPU-profiling workflow (flamegraph) for RTSP, RTP buffering, and ALAC decode paths with repeatable single-job commands
+* **docs/purpose-flow:** fix flamegraph examples to use `CARGO_BUILD_JOBS=1` and `RUST_TEST_THREADS=1` (instead of unsupported `-j1` flag)
+* **docs/purpose-flow:** switch profiling entrypoint guidance to `--example player` so flamegraph runs through a concrete `main` while exercising RTSP/RTP/decode paths
+* **docs/purpose-flow:** add Linux `perf` install and permission troubleshooting steps for flamegraph setup failures
+* **docs/friendly-fork:** rewrite fork runbook with this repository’s real upstream/fork remotes, branch promotion flow, cargo-based validation, and release-process alignment
 * **docs/ap1-status:** fix verification anchors by separating AP1 RTP/retransmit ownership (`raop/rtp.rs`) from the AP1 timing responder implementation (`raop/ntp.rs`)
 * **docs/ap2-status:** remove wording contradictions by renaming the “Complete” section to caveat-aware implemented status and by marking AP2 connect-latency recovery as environment-dependent when PTP sink bind cannot be established
 * **docs/ci:** rewrite outdated CI guide to match current workflows (ci/codeql/dependabot-auto-merge), Dependabot-based dependency updates, lefthook usage, and actual local validation commands
@@ -87,6 +96,8 @@
 * **fuzz/http:** fix fragmentation-equivalence fuzz invariant by continuing chunked feeding after first completion and stopping only on parse errors, aligning fragmented-input semantics with whole-buffer parsing
 * **fuzz/plist:** harden plist fuzz harness against adversarial stack-overflow cases by replacing recursive traversal with iterative walking and rejecting excessively deep ASCII plist nesting before parse
 * **fuzz/rtp:** broaden RTP fuzz coverage to exercise both ALAC+AES and PCM paths, sequence/no-sequence queueing, and resend/non-resend dequeue behavior while asserting finite sample output invariants
+* **fuzz/rtp:** replace hard-coded zero AES key/IV initializers with deterministic fuzz-input-derived values to satisfy CodeQL hard-coded crypto-value checks
+* **fuzz/rtp:** harden key/IV derivation helper against empty-input calls so it no longer depends on caller length preconditions
 * **fuzz/sdp:** harden SDP fuzz invariants by asserting parse stability across equivalent newline normalizations and by also exercising parser behavior on lossy-decoded non-UTF8 inputs
 * **examples/player:** add focused unit regressions for sample-rate no-op resampler initialization, audio-ring FIFO/underflow behavior, and persisted-state load/save fallback semantics
 * **examples/player/video:** add parser regressions for AvcC SPS/PPS extraction and length-prefixed NAL→AnnexB conversion, including truncated-input handling

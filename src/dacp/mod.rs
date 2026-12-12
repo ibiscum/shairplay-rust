@@ -18,6 +18,7 @@ const PLAY_PAUSE_PATH: &str = "/ctrl-int/1/playpause";
 const NEXT_PATH: &str = "/ctrl-int/1/nextitem";
 const PREVIOUS_PATH: &str = "/ctrl-int/1/previtem";
 const STOP_PATH: &str = "/ctrl-int/1/stop";
+const MAX_STATUS_LINE_BYTES: usize = 4096;
 
 fn volume_path(volume: u8) -> String {
     format!("/ctrl-int/1/setproperty?dmcp.volume={}", volume.min(100))
@@ -30,6 +31,13 @@ fn shuffle_path(on: bool) -> String {
 
 fn repeat_path(state: u8) -> String {
     format!("/ctrl-int/1/setproperty?dacp.repeatstate={}", state.min(2))
+}
+
+fn service_matches_dacp_id(fullname: &str, dacp_id: &str) -> bool {
+    let instance = fullname.split_once('.').map_or(fullname, |(left, _)| left);
+    let target = dacp_id.to_ascii_uppercase();
+    let instance_upper = instance.to_ascii_uppercase();
+    instance_upper == target || instance_upper.starts_with(&format!("{target}@"))
 }
 
 /// Browse `_dacp._tcp` via mDNS and return the port for the given DACP-ID.
@@ -45,7 +53,7 @@ fn discover_dacp_port(dacp_id: &str, _remote_ip: std::net::IpAddr) -> Option<u16
         let timeout = deadline.saturating_duration_since(std::time::Instant::now());
         match receiver.recv_timeout(timeout) {
             Ok(mdns_sd::ServiceEvent::ServiceResolved(info)) => {
-                if info.get_fullname().to_uppercase().contains(&target) {
+                if service_matches_dacp_id(info.get_fullname(), &target) {
                     let port = info.get_port();
                     let _ = daemon.shutdown();
                     return Some(port);
@@ -128,14 +136,12 @@ impl DacpClient {
         let request = self.command_request(path, addr);
         stream.write_all(request.as_bytes())?;
 
-        let mut buf = [0u8; 1024];
-        let n = stream.read(&mut buf)?;
-        if n == 0 {
+        let status = read_status_line(&mut stream)?;
+        if status.is_empty() {
             return Err(NetworkError::Mdns(
                 "DACP command returned empty response".into(),
             ));
         }
-        let status = std::str::from_utf8(&buf[..n]).unwrap_or_default();
         if !(status.starts_with("HTTP/1.1 2") || status.starts_with("HTTP/1.0 2")) {
             return Err(NetworkError::Mdns("DACP command failed".into()));
         }
@@ -176,6 +182,40 @@ impl DacpClient {
             self.active_remote
         )
     }
+}
+
+fn read_status_line(stream: &mut std::net::TcpStream) -> Result<String, NetworkError> {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 256];
+
+    loop {
+        let n = stream.read(&mut chunk)?;
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&chunk[..n]);
+        if out.len() > MAX_STATUS_LINE_BYTES {
+            return Err(NetworkError::Mdns("DACP command failed".into()));
+        }
+        if let Some(idx) = out.windows(2).position(|w| w == b"\r\n") {
+            return std::str::from_utf8(&out[..idx])
+                .map(str::to_owned)
+                .map_err(|_| NetworkError::Mdns("DACP command failed".into()));
+        }
+        if let Some(idx) = out.iter().position(|&b| b == b'\n') {
+            return std::str::from_utf8(&out[..idx])
+                .map(str::to_owned)
+                .map_err(|_| NetworkError::Mdns("DACP command failed".into()));
+        }
+    }
+
+    if out.is_empty() {
+        return Ok(String::new());
+    }
+
+    std::str::from_utf8(&out)
+        .map(str::to_owned)
+        .map_err(|_| NetworkError::Mdns("DACP command failed".into()))
 }
 
 #[cfg(test)]
@@ -375,5 +415,50 @@ mod tests {
                 .expect("utf8 request");
             assert!(request.starts_with(&format!("GET {expected_path} HTTP/1.1\r\n")));
         }
+    }
+
+    #[test]
+    fn service_match_requires_exact_instance_or_id_prefix() {
+        assert!(service_matches_dacp_id(
+            "7711DA8B47838CB5@Living-Room._dacp._tcp.local.",
+            "7711DA8B47838CB5"
+        ));
+        assert!(service_matches_dacp_id(
+            "7711DA8B47838CB5._dacp._tcp.local.",
+            "7711DA8B47838CB5"
+        ));
+        assert!(!service_matches_dacp_id(
+            "xx7711DA8B47838CB5yy@Living-Room._dacp._tcp.local.",
+            "7711DA8B47838CB5"
+        ));
+    }
+
+    #[test]
+    fn command_blocking_accepts_fragmented_status_line() {
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind test listener");
+        let addr = listener.local_addr().expect("listener addr");
+        std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accept client");
+            let mut buf = [0u8; 2048];
+            let n = socket.read(&mut buf).expect("read request");
+            captured
+                .lock()
+                .expect("capture mutex")
+                .extend_from_slice(&buf[..n]);
+            socket
+                .write_all(b"HTTP/1.1 200")
+                .expect("write response part 1");
+            std::thread::sleep(Duration::from_millis(25));
+            socket
+                .write_all(b" OK\r\nContent-Length: 0\r\n\r\n")
+                .expect("write response part 2");
+        });
+
+        let mut client = DacpClient::new("DACP", "4321");
+        client.addr = Some(addr);
+        client
+            .command_blocking(PLAY_PAUSE_PATH)
+            .expect("fragmented status line should succeed");
     }
 }

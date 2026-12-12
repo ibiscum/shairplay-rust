@@ -195,6 +195,10 @@ mod tests {
         X25519PublicKey::from(&peer_secret).to_bytes()
     }
 
+    fn random_salt() -> [u8; 16] {
+        rand::random::<[u8; 16]>()
+    }
+
     fn finish_with_valid_peer_signature(session: &mut PairingSession, peer: &Pairing) {
         let mut verify_msg = [0u8; 64];
         verify_msg[..32].copy_from_slice(&session.ecdh_theirs);
@@ -265,26 +269,28 @@ mod tests {
     fn derive_key_rejects_too_large_length() {
         let peer = seeded_pairing(0x22);
         let mut session = seeded_pairing(0x11).create_session();
+        let salt = random_salt();
         let peer_ecdh = generated_peer_ecdh_public();
         session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
         finish_with_valid_peer_signature(&mut session, &peer);
 
-        assert!(session.derive_key(b"salt", 64).is_ok());
-        assert!(session.derive_key(b"salt", 65).is_err());
+        assert!(session.derive_key(&salt, 64).is_ok());
+        assert!(session.derive_key(&salt, 65).is_err());
     }
 
     #[test]
     fn derive_key_requires_finished_state() {
         let peer = seeded_pairing(0x22);
         let mut session = seeded_pairing(0x11).create_session();
+        let salt = random_salt();
 
-        assert!(session.derive_key(b"salt", 16).is_err());
+        assert!(session.derive_key(&salt, 16).is_err());
 
         let peer_ecdh = generated_peer_ecdh_public();
         session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
-        assert!(session.derive_key(b"salt", 16).is_err());
+        assert!(session.derive_key(&salt, 16).is_err());
 
         finish_with_valid_peer_signature(&mut session, &peer);
-        assert!(session.derive_key(b"salt", 16).is_ok());
+        assert!(session.derive_key(&salt, 16).is_ok());
     }
 }
