@@ -94,7 +94,34 @@ git merge --ff-only origin/develop
 git merge upstream/main
 ```
 
-Resolve conflicts as needed, then run repository validation:
+If merge conflicts occur and you want to preserve fork changes by default:
+
+```bash
+# See conflicted files
+git status --short
+
+# Keep our side for all unresolved files (safe default for this fork)
+git checkout --ours .
+
+# Optionally take upstream for selected files
+# git checkout --theirs path/to/file
+
+# Stage conflict resolutions
+git add -A
+
+# Complete merge
+git commit
+```
+
+For manual conflict editing in specific files:
+
+```bash
+git checkout --conflict=merge path/to/file
+# edit file, keep wanted hunks, remove conflict markers
+git add path/to/file
+```
+
+Then run repository validation:
 
 ```bash
 cargo test -j1

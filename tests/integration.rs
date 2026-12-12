@@ -553,8 +553,9 @@ async fn fp_setup_returns_142_bytes() {
         .await
         .unwrap();
 
-    // FairPlay setup: 16 bytes with version=3, mode=0
+    // FairPlay setup: "FPLY" magic, version=3, mode=0
     let mut body = [0u8; 16];
+    body[..4].copy_from_slice(b"FPLY");
     body[4] = 0x03; // version
     body[14] = 0x00; // mode
     let req = "POST /fp-setup HTTP/1.0\r\nCSeq: 1\r\nContent-Length: 16\r\n\r\n";

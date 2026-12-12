@@ -363,6 +363,7 @@ impl RaopServerBuilder {
             identity_seed,
             output_sample_rate: self.output_sample_rate,
             output_max_channels: self.output_max_channels,
+            audio_buffer_size: 0x10_0000,
             #[cfg(feature = "ap2")]
             pin: self.pin,
             #[cfg(feature = "video")]
@@ -441,7 +442,9 @@ impl RaopServer {
 
         if std::env::var("CI").is_err() {
             let info = self.service_info();
-            let mut mdns = MdnsService::new()?;
+            let mdns_plan = crate::net::mdns_scope::plan(&crate::net::mdns_scope::MdnsScope::from_bind(&self.bind))?;
+            let mut mdns = MdnsService::new(mdns_plan.as_ref())?;
+            tracing::debug!(applied = ?mdns.applied(), "mDNS scope applied");
             mdns.register_raop(&info)?;
             #[cfg(feature = "ap2")]
             if self.mode == AirPlayMode::AirPlay2 {

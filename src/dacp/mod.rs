@@ -107,12 +107,6 @@ impl DacpClient {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_addr(mut self, addr: SocketAddr) -> Self {
-        self.addr = Some(addr);
-        self
-    }
-
     /// Discover the Apple device's DACP service via mDNS.
     ///
     /// Browses `_dacp._tcp.local.` for a service matching the DACP-ID,
@@ -268,10 +262,10 @@ mod tests {
     fn command_request_contains_required_headers() {
         let client = DacpClient::new("DACP", "1234");
         let req = client.command_request(
-            PLAY_PAUSE_PATH,
+            PLAY_PATH,
             "127.0.0.1:3689".parse().expect("valid socket addr"),
         );
-        assert!(req.starts_with("GET /ctrl-int/1/playpause HTTP/1.1\r\n"));
+        assert!(req.starts_with("GET /ctrl-int/1/play HTTP/1.1\r\n"));
         assert!(req.contains("Active-Remote: 1234\r\n"));
         assert!(req.contains("Host: 127.0.0.1:3689\r\n"));
         assert!(req.contains("Connection: close\r\n"));
@@ -282,7 +276,7 @@ mod tests {
     fn command_requires_discovery_first() {
         let client = DacpClient::new("DACP", "1234");
         let err = client
-            .command_blocking(PLAY_PAUSE_PATH)
+            .command_blocking(PLAY_PATH)
             .expect_err("command should fail without discovery");
         assert!(err.to_string().contains("discover_from_remote()"));
     }
@@ -346,7 +340,7 @@ mod tests {
         let mut client = DacpClient::new("DACP", "4321");
         client.addr = Some(addr);
         let err = client
-            .command_blocking(PLAY_PAUSE_PATH)
+            .command_blocking(PLAY_PATH)
             .expect_err("non-2xx should fail");
         assert!(err.to_string().contains("DACP command failed"));
     }
@@ -359,7 +353,7 @@ mod tests {
         let mut client = DacpClient::new("DACP", "4321");
         client.addr = Some(addr);
         let err = client
-            .command_blocking(PLAY_PAUSE_PATH)
+            .command_blocking(PLAY_PATH)
             .expect_err("invalid UTF-8 response should fail");
         assert!(err.to_string().contains("DACP command failed"));
     }
@@ -375,14 +369,15 @@ mod tests {
         let mut client = DacpClient::new("DACP", "4321");
         client.addr = Some(addr);
         client
-            .command_blocking(PLAY_PAUSE_PATH)
+            .command_blocking(PLAY_PATH)
             .expect("any HTTP/1.x 2xx should succeed");
     }
 
     #[test]
     fn wrapper_methods_send_expected_paths() {
         let scenarios: Vec<(&str, Box<dyn Fn(&DacpClient) -> Result<(), NetworkError>>)> = vec![
-            (PLAY_PAUSE_PATH, Box::new(|c| c.play_pause_blocking())),
+            (PLAY_PATH, Box::new(|c| c.play_blocking())),
+            (PAUSE_PATH, Box::new(|c| c.pause_blocking())),
             (NEXT_PATH, Box::new(|c| c.next_blocking())),
             (PREVIOUS_PATH, Box::new(|c| c.prev_blocking())),
             (STOP_PATH, Box::new(|c| c.stop_blocking())),
@@ -469,7 +464,7 @@ mod tests {
         let mut client = DacpClient::new("DACP", "4321");
         client.addr = Some(addr);
         client
-            .command_blocking(PLAY_PAUSE_PATH)
+            .command_blocking(PLAY_PATH)
             .expect("fragmented status line should succeed");
     }
 }

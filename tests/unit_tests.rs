@@ -277,14 +277,11 @@ fn pairing_handshake_roundtrip() {
 }
 
 #[test]
-fn pairing_derive_key_deterministic() {
+fn pairing_derive_key_requires_pair_verify_completion() {
     let p = Pairing::from_seed(&[0xAA; 32]);
     let mut s = p.create_session();
     s.handshake(&[0x11; 32], &[0x22; 32]).unwrap();
-    let k1 = s.derive_key(b"test-salt", 16).unwrap();
-    let k2 = s.derive_key(b"test-salt", 16).unwrap();
-    assert_eq!(k1, k2);
-    assert_eq!(k1.len(), 16);
+    assert!(s.derive_key(b"test-salt", 16).is_err());
 }
 
 #[test]

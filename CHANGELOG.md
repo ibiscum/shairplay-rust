@@ -40,6 +40,12 @@
 * **dacp:** tighten DACP service discovery matching to exact ID instance semantics and make command status parsing robust to fragmented HTTP status lines
 * **net:** fix AP2-only test feature gating (`hls`/`video`) and expand regression coverage for feature bitmasks, mDNS TXT flags, protocol-header diagnostics, and PTP timing edge cases
 * **net:** strengthen RTSP ingestion/server regressions for request sequencing, close semantics, bind auto-port behavior, and server start idempotence
+* **raop/net:** resolve post-merge API drift by wiring `MdnsService::new(None)`, restoring AP2 `audio_buffer_size` initialization, mapping DACP play/pause commands explicitly, and re-adding Linux `if-addrs` for mDNS scope planning
+* **build/features:** restore declared `fairplay` feature (enabled by default) so AP1 FairPlay-gated code/tests compile consistently after merge
+* **raop/handlers_ap1:** refresh FairPlay `fp-setup` test fixtures to include required `FPLY` magic so success/failure assertions match strict handshake validation
+* **integration:** update FairPlay `/fp-setup` regression fixture with required `FPLY` magic so the 142-byte M1 response assertion remains valid
+* **tests/unit_tests:** align Pairing HKDF expectation with strict pair-verify completion by replacing handshake-state derive-key success assertion with rejection coverage
+* **build/warnings:** eliminate `cargo test -j1` warnings by restoring mDNS scope planning usage, removing dead test-only DACP helper, and moving feature-scoped deps (`ctr`, `plist`, `dotenvy`) to correct dependency groups
 * **proto/http:** add parser/response regression tests for one-shot policy invocation timing and `Content-Length` emission semantics for empty vs non-empty bodies
 * **proto/http:** add zero-length `Content-Length` regression coverage to ensure immediate completion and correct pipelined-byte retention
 * **proto/digest:** expand digest-auth regression coverage for required-parameter quoting, realm/nonce/uri mismatch rejection, and method-bound response validation

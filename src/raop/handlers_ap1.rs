@@ -582,8 +582,10 @@ mod tests {
         let handler = Arc::new(RecordingHandler::default());
         let mut conn = test_connection(handler.clone());
 
-        // 16-byte M1 with byte[4] = 0x00 (!= 0x03) → FairPlay::setup returns Err.
-        let req = fp_setup_request(&[0u8; 16]);
+        // 16-byte M1 with valid magic but unsupported version at byte[4].
+        let mut body = [0u8; 16];
+        body[..4].copy_from_slice(b"FPLY");
+        let req = fp_setup_request(&body);
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
 
         let out = handle_fp_setup(&mut conn, &req, &mut resp);
@@ -608,8 +610,9 @@ mod tests {
         let handler = Arc::new(RecordingHandler::default());
         let mut conn = test_connection(handler.clone());
 
-        // Valid M1: byte[4] = 0x03 (version), byte[14] = 0 (mode).
+        // Valid M1: "FPLY" magic, byte[4] = 0x03 (version), byte[14] = 0 (mode).
         let mut body = [0u8; 16];
+        body[..4].copy_from_slice(b"FPLY");
         body[4] = 0x03;
         let req = fp_setup_request(&body);
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");

@@ -1712,6 +1712,7 @@ dependencies = [
  "hex",
  "hkdf",
  "httparse",
+ "if-addrs",
  "md-5",
  "mdns-sd",
  "minifb",
