@@ -25,6 +25,7 @@ include = [
     "/CI.md",
     "/CONTRIBUTING.md",
     "/LICENSE",
+    "/LICENSES/Apache-2.0.txt",
     "/AP2-STATUS.md",
     "/docs/**",
 ]
