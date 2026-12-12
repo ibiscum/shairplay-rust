@@ -19,6 +19,10 @@ fn random_bytes_32() -> [u8; 32] {
     rand::random::<[u8; 32]>()
 }
 
+fn random_bytes_16() -> [u8; 16] {
+    rand::random::<[u8; 16]>()
+}
+
 fn encrypt_reference_ctr(key: &[u8; 16], nonce: &[u8; 16], data: &mut [u8]) {
     let mut cipher = Ctr128BE::<Aes128>::new(key.into(), nonce.into());
     cipher.apply_keystream(data);
@@ -26,8 +30,8 @@ fn encrypt_reference_ctr(key: &[u8; 16], nonce: &[u8; 16], data: &mut [u8]) {
 
 #[cfg(feature = "ap2")]
 fn test_rsa_key_path() -> &'static std::path::Path {
-    use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
     use rsa::PrivateKey;
+    use rsa::pkcs1::{EncodeRsaPrivateKey, LineEnding};
     use std::sync::OnceLock;
 
     static TEST_RSA_KEY_PATH: OnceLock<std::path::PathBuf> = OnceLock::new();
@@ -129,7 +133,10 @@ fn http_request_body_requires_full_content_length() {
     let mut req = HttpRequest::new();
     req.add_data(b"POST /fp-setup RTSP/1.0\r\nContent-Length: 4\r\n\r\nABC")
         .unwrap();
-    assert!(!req.is_complete(), "request must remain incomplete until full body arrives");
+    assert!(
+        !req.is_complete(),
+        "request must remain incomplete until full body arrives"
+    );
     req.add_data(b"D").unwrap();
     assert!(req.is_complete());
     assert_eq!(req.data(), Some(b"ABCD".as_ref()));
@@ -285,14 +292,16 @@ fn pairing_derive_key_requires_pair_verify_completion() {
     let p = Pairing::from_seed(&random_bytes_32());
     let mut s = p.create_session();
     s.handshake(&random_bytes_32(), &random_bytes_32()).unwrap();
-    assert!(s.derive_key(b"test-salt", 16).is_err());
+    let salt = random_bytes_16();
+    assert!(s.derive_key(&salt, 16).is_err());
 }
 
 #[test]
 fn pairing_derive_key_before_handshake_rejected() {
     let p = Pairing::from_seed(&random_bytes_32());
     let s = p.create_session();
-    assert!(s.derive_key(b"test-salt", 16).is_err());
+    let salt = random_bytes_16();
+    assert!(s.derive_key(&salt, 16).is_err());
 }
 
 #[test]

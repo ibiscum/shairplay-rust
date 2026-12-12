@@ -24,25 +24,14 @@ fuzz_target!(|data: &[u8]| {
 });
 
 fn derive_key_iv(data: &[u8]) -> ([u8; 16], [u8; 16]) {
-    let mut key = [0u8; 16];
-    let mut iv = [0u8; 16];
-
     if data.is_empty() {
-        for (i, dst) in key.iter_mut().enumerate() {
-            *dst = (i as u8).wrapping_mul(17);
-        }
-        for (i, dst) in iv.iter_mut().enumerate() {
-            *dst = (i as u8).wrapping_mul(31);
-        }
+        let key = std::array::from_fn(|i| (i as u8).wrapping_mul(17));
+        let iv = std::array::from_fn(|i| (i as u8).wrapping_mul(31));
         return (key, iv);
     }
 
-    for (i, dst) in key.iter_mut().enumerate() {
-        *dst = data[i % data.len()] ^ ((i as u8).wrapping_mul(17));
-    }
-    for (i, dst) in iv.iter_mut().enumerate() {
-        *dst = data[(i + 16) % data.len()] ^ ((i as u8).wrapping_mul(31));
-    }
+    let key = std::array::from_fn(|i| data[i % data.len()] ^ ((i as u8).wrapping_mul(17)));
+    let iv = std::array::from_fn(|i| data[(i + 16) % data.len()] ^ ((i as u8).wrapping_mul(31)));
 
     (key, iv)
 }

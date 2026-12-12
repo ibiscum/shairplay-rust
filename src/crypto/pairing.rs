@@ -81,10 +81,12 @@ impl PairingSession {
     fn derive_aes(&self) -> Result<(AesCtr, [u8; 16], [u8; 16]), CryptoError> {
         let k = self.derive_key_internal(PAIR_VERIFY_AES_KEY_LABEL, 16)?;
         let i = self.derive_key_internal(PAIR_VERIFY_AES_IV_LABEL, 16)?;
-        let mut key = [0u8; 16];
-        let mut iv = [0u8; 16];
-        key.copy_from_slice(&k);
-        iv.copy_from_slice(&i);
+        let key: [u8; 16] = k
+            .try_into()
+            .map_err(|_| CryptoError::PairingHandshake("invalid AES key length".into()))?;
+        let iv: [u8; 16] = i
+            .try_into()
+            .map_err(|_| CryptoError::PairingHandshake("invalid AES IV length".into()))?;
         Ok((AesCtr::new(&key, &iv), key, iv))
     }
 
@@ -262,7 +264,10 @@ mod tests {
         aes.encrypt(&mut encrypted_sig);
         encrypted_sig[0] ^= 0x80;
 
-        assert!(matches!(session.finish(&encrypted_sig), Err(CryptoError::PairingVerify)));
+        assert!(matches!(
+            session.finish(&encrypted_sig),
+            Err(CryptoError::PairingVerify)
+        ));
     }
 
     #[test]
