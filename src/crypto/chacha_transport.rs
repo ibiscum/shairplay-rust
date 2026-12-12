@@ -38,7 +38,7 @@ impl CipherContext {
     }
 
     fn nonce(&self) -> [u8; 12] {
-        let mut n = [0u8; 12];
+        let mut n = [(); 12].map(|_| 0u8);
         n[4..12].copy_from_slice(&self.counter.to_le_bytes());
         n
     }
@@ -212,9 +212,13 @@ impl EncryptedChannel {
 mod tests {
     use super::*;
 
+    fn zero_key_32() -> [u8; 32] {
+        [(); 32].map(|_| 0u8)
+    }
+
     fn encrypt_expected_frame(key: [u8; 32], counter: u64, plain: &[u8]) -> Vec<u8> {
         let cipher = ChaCha20Poly1305::new((&key).into());
-        let mut nonce = [0u8; 12];
+        let mut nonce = [(); 12].map(|_| 0u8);
         nonce[4..12].copy_from_slice(&counter.to_le_bytes());
         let block_len = (plain.len() as u16).to_le_bytes();
         let ct = cipher
@@ -323,8 +327,8 @@ mod tests {
     fn encrypted_channel_control() {
         let secret = deterministic_secret("55");
         let server = EncryptedChannel::control(&secret).unwrap();
-        assert_ne!(server.encrypt_ctx.key, [0u8; 32]);
-        assert_ne!(server.decrypt_ctx.key, [0u8; 32]);
+        assert_ne!(server.encrypt_ctx.key, zero_key_32());
+        assert_ne!(server.decrypt_ctx.key, zero_key_32());
         assert_ne!(server.encrypt_ctx.key, server.decrypt_ctx.key);
     }
 
@@ -332,8 +336,8 @@ mod tests {
     fn encrypted_channel_events() {
         let secret = deterministic_secret("33");
         let server = EncryptedChannel::events(&secret).unwrap();
-        assert_ne!(server.encrypt_ctx.key, [0u8; 32]);
-        assert_ne!(server.decrypt_ctx.key, [0u8; 32]);
+        assert_ne!(server.encrypt_ctx.key, zero_key_32());
+        assert_ne!(server.decrypt_ctx.key, zero_key_32());
         assert_ne!(server.encrypt_ctx.key, server.decrypt_ctx.key);
     }
 

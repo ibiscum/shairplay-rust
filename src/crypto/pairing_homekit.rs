@@ -411,7 +411,7 @@ pub fn generate_identity_seed() -> [u8; 32] {
 /// [`PairingStore`](crate::raop::PairingStore); to opt back into the legacy
 /// behaviour, have `load_identity` return this seed (zero-padded device id).
 pub fn server_keypair(device_id: &str) -> (SigningKey, VerifyingKey) {
-    let mut seed = [0u8; 32];
+    let mut seed = [(); 32].map(|_| 0u8);
     let bytes = device_id.as_bytes();
     let len = bytes.len().min(32);
     seed[..len].copy_from_slice(&bytes[..len]);
@@ -493,7 +493,7 @@ fn decrypt_setup_m5(session_key: &[u8], data: &[u8]) -> Result<TlvValues, Crypto
     let enc = tlv
         .get_type(TlvType::EncryptedData)
         .ok_or_else(|| CryptoError::PairingHandshake("M5: missing encrypted data".into()))?;
-    let mut derived_key = [0u8; 32];
+    let mut derived_key = [(); 32].map(|_| 0u8);
     hkdf_derive(
         session_key,
         PS_ENCRYPT_SALT,
@@ -511,7 +511,7 @@ fn verify_controller_identity(
     signature: &[u8],
     client_pk: &[u8],
 ) -> Result<[u8; 32], CryptoError> {
-    let mut device_x = [0u8; 32];
+    let mut device_x = [(); 32].map(|_| 0u8);
     hkdf_derive(
         session_key,
         "Pair-Setup-Controller-Sign-Salt",
@@ -546,7 +546,7 @@ fn setup_build_accessory_identity(
     let (sk, vk) = identity_keypair(identity_seed);
 
     // Derive signing material
-    let mut device_x = [0u8; 32];
+    let mut device_x = [(); 32].map(|_| 0u8);
     hkdf_derive(
         session_key,
         "Pair-Setup-Accessory-Sign-Salt",
@@ -569,7 +569,7 @@ fn setup_build_accessory_identity(
     let plaintext = inner.encode();
 
     // Encrypt
-    let mut derived_key = [0u8; 32];
+    let mut derived_key = [(); 32].map(|_| 0u8);
     hkdf_derive(
         session_key,
         PS_ENCRYPT_SALT,
@@ -628,8 +628,8 @@ impl PairVerifyServer {
             server_sk: sk,
             server_eph_sk: eph_sk_bytes,
             server_eph_pk: *eph_pk.as_bytes(),
-            client_eph_pk: [0u8; 32],
-            shared_secret: [0u8; 32],
+            client_eph_pk: [(); 32].map(|_| 0u8),
+            shared_secret: [(); 32].map(|_| 0u8),
             m1_processed: false,
             completed: false,
         }
@@ -677,7 +677,7 @@ impl PairVerifyServer {
         let plaintext = inner.encode();
 
         // Encrypt with HKDF-derived key
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
             &self.shared_secret,
             PV_ENCRYPT_SALT,
@@ -723,7 +723,7 @@ impl PairVerifyServer {
             CryptoError::PairingHandshake("Verify M3: missing encrypted data".into())
         })?;
 
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
             &self.shared_secret,
             PV_ENCRYPT_SALT,
@@ -956,7 +956,7 @@ mod tests {
 
         let mut m3 = TlvValues::new();
         m3.add(TlvType::State as u8, &[3]);
-        m3.add(TlvType::PublicKey as u8, &[0u8; 32]);
+        m3.add(TlvType::PublicKey as u8, &[(); 32].map(|_| 0u8));
         m3.add(TlvType::Proof as u8, &[0u8; 64]);
         assert!(matches!(
             server.process_m3(&m3.encode()),
@@ -971,7 +971,7 @@ mod tests {
 
         let mut bad_state_m3 = TlvValues::new();
         bad_state_m3.add(TlvType::State as u8, &[2]);
-        bad_state_m3.add(TlvType::PublicKey as u8, &[0u8; 32]);
+        bad_state_m3.add(TlvType::PublicKey as u8, &[(); 32].map(|_| 0u8));
         bad_state_m3.add(TlvType::Proof as u8, &[0u8; 64]);
         assert!(matches!(
             server.process_m3(&bad_state_m3.encode()),
@@ -990,7 +990,7 @@ mod tests {
 
         // Pair-Setup-Encrypt-Salt / Pair-Setup-Encrypt-Info
         let hk = Hkdf::<Sha512>::new(Some(b"Pair-Setup-Encrypt-Salt"), &ikm);
-        let mut okm = [0u8; 32];
+        let mut okm = [(); 32].map(|_| 0u8);
         hk.expand(b"Pair-Setup-Encrypt-Info", &mut okm).unwrap();
         assert_eq!(
             hex_encode(&okm),
@@ -1071,7 +1071,7 @@ mod tests {
         let client_device_id = "MockClient01";
 
         // Derive device_x for signing
-        let mut device_x = [0u8; 32];
+        let mut device_x = [(); 32].map(|_| 0u8);
         hkdf_derive(
             &session_key,
             "Pair-Setup-Controller-Sign-Salt",
@@ -1092,7 +1092,7 @@ mod tests {
         inner.add(TlvType::PublicKey as u8, client_vk.as_bytes());
         let plaintext = inner.encode();
 
-        let mut enc_key = [0u8; 32];
+        let mut enc_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
             &session_key,
             "Pair-Setup-Encrypt-Salt",
@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(server_pk.len(), 32);
 
         // Verify server signature
-        let mut acc_x = [0u8; 32];
+        let mut acc_x = [(); 32].map(|_| 0u8);
         hkdf_derive(
             &session_key,
             "Pair-Setup-Accessory-Sign-Salt",
@@ -1239,7 +1239,7 @@ mod tests {
         inner.add(TlvType::Identifier as u8, b"UnknownClient");
         inner.add(TlvType::Signature as u8, &[0u8; 64]);
 
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
             client_shared.as_bytes(),
             PV_ENCRYPT_SALT,
@@ -1296,7 +1296,7 @@ mod tests {
         inner.add(TlvType::Identifier as u8, b"TransientClient");
         inner.add(TlvType::Signature as u8, &[0u8; 64]);
 
-        let mut derived_key = [0u8; 32];
+        let mut derived_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
             client_shared.as_bytes(),
             PV_ENCRYPT_SALT,

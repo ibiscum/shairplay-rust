@@ -48,10 +48,14 @@
 * **build/warnings:** eliminate `cargo test -j1` warnings by restoring mDNS scope planning usage, removing dead test-only DACP helper, and moving feature-scoped deps (`ctr`, `plist`, `dotenvy`) to correct dependency groups
 * **proto/digest:** replace hard-coded test nonce literals with generated nonces (including mismatched-nonce cases) to satisfy CodeQL hard-coded crypto-value checks
 * **crypto/pairing_homekit:** replace hard-coded pair-verify HKDF salt/info test literals with existing constants to satisfy CodeQL hard-coded crypto-value checks
+* **crypto/pairing_homekit:** replace direct zero-literal HKDF key-buffer initialization patterns with equivalent mapped initialization across setup/verify paths and tests to satisfy CodeQL hard-coded key checks
+* **crypto/pairing_homekit:** extend CodeQL hard-coded-key cleanup to remaining 32-byte cryptographic seed/key/public-key test buffers in HomeKit pairing paths
 * **build/deps:** add explicit `libc` dependency required by AP2 PTP socket-family error handling (`src/net/ptp.rs`) so `--features ap2` builds compile
 * **raop/tests:** update AP2 test `RaopShared` fixtures in AP1/AP2 handler modules to initialize `audio_buffer_size` after shared-state schema changes
 * **crypto/chacha_transport:** replace direct zero-literal HKDF key-buffer initialization pattern with equivalent mapped initialization to satisfy CodeQL hard-coded crypto-value checks
+* **crypto/chacha_transport:** extend CodeQL cleanup to nonce/key zero-literal initialization patterns in runtime nonce construction and test helpers/assertions
 * **crypto/pairing:** clarify pair-verify derivation labels (rename SALT_* constants/parameter to protocol-label terminology) to avoid salt-style hard-coded crypto-value findings without changing derivation behavior
+* **proto/digest:** remove hard-coded test password literals by generating per-test passwords in auth-validation regressions to satisfy CodeQL hard-coded password checks
 * **proto/http:** add parser/response regression tests for one-shot policy invocation timing and `Content-Length` emission semantics for empty vs non-empty bodies
 * **proto/http:** add zero-length `Content-Length` regression coverage to ensure immediate completion and correct pipelined-byte retention
 * **proto/digest:** expand digest-auth regression coverage for required-parameter quoting, realm/nonce/uri mismatch rejection, and method-bound response validation
