@@ -4,6 +4,7 @@ use super::MAX_NONCE_LEN;
 use super::handlers_ap1 as handlers;
 use super::rtsp;
 use super::types::*;
+#[cfg(feature = "fairplay")]
 use crate::crypto::fairplay::FairPlay;
 use crate::crypto::pairing::Pairing;
 use crate::crypto::rsa::RsaKey;
@@ -31,6 +32,10 @@ pub(crate) struct RaopShared {
     /// Only consulted by the AP2 mixdown path; dead in AP1-only builds.
     #[cfg_attr(not(feature = "ap2"), allow(dead_code))]
     pub(crate) output_max_channels: Option<u8>,
+    /// AP2 compressed-audio byte window advertised to the sender (how far ahead it may send).
+    /// This does not size or bound the receiver's local PCM buffer.
+    #[cfg_attr(not(feature = "ap2"), allow(dead_code))]
+    pub(crate) audio_buffer_size: u32,
     #[cfg(feature = "ap2")]
     pub(crate) pin: Option<String>,
     #[cfg(feature = "video")]
@@ -174,6 +179,7 @@ fn new_raop_connection(
 ) -> handlers::RaopConnection {
     handlers::RaopConnection {
         raop_rtp: None,
+        #[cfg(feature = "fairplay")]
         fairplay: FairPlay::new(),
         pairing: shared.pairing.create_session(),
         local_addr: socket_ip_bytes(local),
