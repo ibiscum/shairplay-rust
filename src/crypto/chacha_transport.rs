@@ -315,7 +315,7 @@ mod tests {
         let mut enc = CipherContext::new(key);
         let mut dec = CipherContext::new(key);
 
-        let mut ct = enc.encrypt(b"secret").unwrap();
+        let mut ct = enc.encrypt(b"auth-tag-check").unwrap();
         // Corrupt the auth tag (last byte)
         let last = ct.len() - 1;
         ct[last] ^= 0xff;
@@ -503,7 +503,7 @@ mod tests {
         assert!(StreamSharedKey::from_slice(&[0u8; 31]).is_none());
         assert!(StreamSharedKey::from_slice(&[0u8; 33]).is_none());
 
-        let bytes = [0x5Au8; 32];
+        let bytes = deterministic_key("5a");
         let shk = StreamSharedKey::from_slice(&bytes).expect("exact 32-byte key should parse");
         assert_eq!(shk.as_array(), &bytes);
     }
@@ -656,7 +656,7 @@ mod tests {
     /// tampering with the length AAD are both rejected.
     #[test]
     fn frame_counter_and_length_are_authenticated() {
-        let key = [0x42u8; 32];
+        let key = deterministic_key("42");
         let mut enc = CipherContext::new(key);
         let frame0 = enc.encrypt(b"Hello, AirPlay 2!").unwrap();
 

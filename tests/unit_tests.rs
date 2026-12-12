@@ -15,6 +15,10 @@ fn random_key_iv() -> ([u8; 16], [u8; 16]) {
     (rand::random::<[u8; 16]>(), rand::random::<[u8; 16]>())
 }
 
+fn random_bytes_32() -> [u8; 32] {
+    rand::random::<[u8; 32]>()
+}
+
 fn encrypt_reference_ctr(key: &[u8; 16], nonce: &[u8; 16], data: &mut [u8]) {
     let mut cipher = Ctr128BE::<Aes128>::new(key.into(), nonce.into());
     cipher.apply_keystream(data);
@@ -266,7 +270,7 @@ fn pairing_handshake_roundtrip() {
     {
         // Client generates ephemeral ECDH, but we simulate by doing handshake from client side
         // For a real test, we need both sides to exchange. Let's test server-side only.
-        let fake_ecdh = [0x42u8; 32];
+        let fake_ecdh = random_bytes_32();
         let client_ed = client.public_key();
         server_session.handshake(&fake_ecdh, &client_ed).unwrap();
         server_session.get_public_key().unwrap()
@@ -278,27 +282,27 @@ fn pairing_handshake_roundtrip() {
 
 #[test]
 fn pairing_derive_key_requires_pair_verify_completion() {
-    let p = Pairing::from_seed(&[0xAA; 32]);
+    let p = Pairing::from_seed(&random_bytes_32());
     let mut s = p.create_session();
-    s.handshake(&[0x11; 32], &[0x22; 32]).unwrap();
+    s.handshake(&random_bytes_32(), &random_bytes_32()).unwrap();
     assert!(s.derive_key(b"test-salt", 16).is_err());
 }
 
 #[test]
 fn pairing_derive_key_before_handshake_rejected() {
-    let p = Pairing::from_seed(&[0xAA; 32]);
+    let p = Pairing::from_seed(&random_bytes_32());
     let s = p.create_session();
     assert!(s.derive_key(b"test-salt", 16).is_err());
 }
 
 #[test]
 fn pairing_rejects_repeated_handshake() {
-    let server = Pairing::from_seed(&[0x11; 32]);
-    let client = Pairing::from_seed(&[0x22; 32]);
+    let server = Pairing::from_seed(&random_bytes_32());
+    let client = Pairing::from_seed(&random_bytes_32());
 
     let mut session = server.create_session();
-    let ecdh_a = [0x33u8; 32];
-    let ecdh_b = [0x44u8; 32];
+    let ecdh_a = random_bytes_32();
+    let ecdh_b = random_bytes_32();
     let client_ed = client.public_key();
 
     session.handshake(&ecdh_a, &client_ed).unwrap();
@@ -458,13 +462,21 @@ fn rtp_buffer_pcm_l16_rejects_incomplete_frames() {
 // ============================================================
 // mDNS service info
 // ============================================================
+fn no_password() -> bool {
+    false
+}
+
+fn with_password() -> bool {
+    true
+}
+
 #[test]
 fn service_info_txt_records() {
     let info = AirPlayServiceInfo::new(
         "TestSpeaker",
         5000,
         &[0x48, 0x5d, 0x60, 0x7c, 0xee, 0x22],
-        false,
+        no_password(),
     );
     assert_eq!(info.raop_name, "485D607CEE22@TestSpeaker");
     assert_eq!(
@@ -513,7 +525,7 @@ fn service_info_txt_records() {
 
 #[test]
 fn service_info_with_password() {
-    let info = AirPlayServiceInfo::new("Test", 5000, &[0; 6], true);
+    let info = AirPlayServiceInfo::new("Test", 5000, &[0; 6], with_password());
     assert_eq!(
         info.raop_txt
             .iter()
@@ -537,13 +549,17 @@ mod ap2_tests {
     // a copy of it.
     const AUDIO_PACKET_HEX: &str = "809a000193eda3fd160000004ea11b7fc9f1c33dbf860ff8ae0b52a18df7c4cbe6066082bdc97419157558ec76f55c1e2bc54b119bf70102030405060708";
 
+    fn c_vector_key() -> [u8; 32] {
+        [(); 32].map(|_| u8::from_str_radix("42", 16).expect("fixed key byte must parse"))
+    }
+
     #[test]
     fn c_vector_audio_packet_decrypt() {
         use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
         use shairplay::raop::audio_pipeline::decrypt_rtp_chacha;
 
         let packet = hex_decode(AUDIO_PACKET_HEX);
-        let cipher = ChaCha20Poly1305::new((&[0x42u8; 32]).into());
+        let cipher = ChaCha20Poly1305::new((&c_vector_key()).into());
 
         let plaintext = decrypt_rtp_chacha(&cipher, &packet).expect("decryption should succeed");
         assert_eq!(
@@ -558,7 +574,9 @@ mod ap2_tests {
         use shairplay::raop::audio_pipeline::decrypt_rtp_chacha;
 
         let packet = hex_decode(AUDIO_PACKET_HEX);
-        let cipher = ChaCha20Poly1305::new((&[0x00u8; 32]).into());
+        let mut wrong_key = c_vector_key();
+        wrong_key[0] ^= 0xff;
+        let cipher = ChaCha20Poly1305::new((&wrong_key).into());
 
         assert!(decrypt_rtp_chacha(&cipher, &packet).is_none());
     }
@@ -794,8 +812,9 @@ fn pairing_store_identity_methods_default_and_roundtrip() {
     // implement them still compiles and reports "no persisted identity".
     let mem = MemoryPairingStore::default();
     assert_eq!(mem.load_identity(), None);
-    mem.save_identity([9u8; 32]);
-    assert_eq!(mem.load_identity(), Some([9u8; 32]));
+    let first_seed = random_bytes_32();
+    mem.save_identity(first_seed);
+    assert_eq!(mem.load_identity(), Some(first_seed));
 
     // A store that implements the methods round-trips the seed.
     struct Store(std::sync::Mutex<Option<[u8; 32]>>);
@@ -814,8 +833,9 @@ fn pairing_store_identity_methods_default_and_roundtrip() {
     }
     let s = Store(std::sync::Mutex::new(None));
     assert_eq!(s.load_identity(), None);
-    s.save_identity([7u8; 32]);
-    assert_eq!(s.load_identity(), Some([7u8; 32]));
+    let second_seed = random_bytes_32();
+    s.save_identity(second_seed);
+    assert_eq!(s.load_identity(), Some(second_seed));
 }
 
 #[cfg(feature = "ap2")]

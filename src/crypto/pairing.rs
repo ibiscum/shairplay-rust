@@ -213,19 +213,19 @@ mod tests {
         session.finish(&encrypted_sig).unwrap();
     }
 
-    fn seeded_pairing(byte: u8) -> Pairing {
-        Pairing::from_seed(&[byte; 32])
+    fn random_pairing() -> Pairing {
+        Pairing::from_seed(&rand::random::<[u8; 32]>())
     }
 
     #[test]
     fn get_public_key_and_signature_require_handshake_state() {
-        let pairing = seeded_pairing(0x11);
+        let pairing = random_pairing();
         let mut session = pairing.create_session();
 
         assert!(session.get_public_key().is_err());
         assert!(session.get_signature().is_err());
 
-        let peer = seeded_pairing(0x22);
+        let peer = random_pairing();
         let peer_ecdh = generated_peer_ecdh_public();
         session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
 
@@ -235,8 +235,8 @@ mod tests {
 
     #[test]
     fn finish_accepts_valid_peer_signature_and_transitions_to_finished() {
-        let peer = seeded_pairing(0x22);
-        let mut session = seeded_pairing(0x11).create_session();
+        let peer = random_pairing();
+        let mut session = random_pairing().create_session();
         let peer_ecdh = generated_peer_ecdh_public();
         session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
         finish_with_valid_peer_signature(&mut session, &peer);
@@ -246,8 +246,8 @@ mod tests {
 
     #[test]
     fn finish_rejects_tampered_peer_signature() {
-        let peer = seeded_pairing(0x22);
-        let mut session = seeded_pairing(0x11).create_session();
+        let peer = random_pairing();
+        let mut session = random_pairing().create_session();
         let peer_ecdh = generated_peer_ecdh_public();
         session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
 
@@ -267,8 +267,8 @@ mod tests {
 
     #[test]
     fn derive_key_rejects_too_large_length() {
-        let peer = seeded_pairing(0x22);
-        let mut session = seeded_pairing(0x11).create_session();
+        let peer = random_pairing();
+        let mut session = random_pairing().create_session();
         let salt = random_salt();
         let peer_ecdh = generated_peer_ecdh_public();
         session.handshake(&peer_ecdh, &peer.public_key()).unwrap();
@@ -280,8 +280,8 @@ mod tests {
 
     #[test]
     fn derive_key_requires_finished_state() {
-        let peer = seeded_pairing(0x22);
-        let mut session = seeded_pairing(0x11).create_session();
+        let peer = random_pairing();
+        let mut session = random_pairing().create_session();
         let salt = random_salt();
 
         assert!(session.derive_key(&salt, 16).is_err());

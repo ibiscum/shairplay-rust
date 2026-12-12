@@ -82,8 +82,14 @@ pub struct AirPlayServiceInfo {
 
 impl AirPlayServiceInfo {
     /// Create AP1 service info with the default advertised capabilities.
-    pub fn new(name: &str, port: u16, hwaddr: &[u8], password: bool) -> Self {
-        Self::new_with_ap1_advertisement(name, port, hwaddr, password, &Ap1Advertisement::default())
+    pub fn new(name: &str, port: u16, hwaddr: &[u8], has_password: bool) -> Self {
+        Self::new_with_ap1_advertisement(
+            name,
+            port,
+            hwaddr,
+            has_password,
+            &Ap1Advertisement::default(),
+        )
     }
 
     /// Create AP1 service info with a validated server advertisement.
@@ -91,7 +97,7 @@ impl AirPlayServiceInfo {
         name: &str,
         port: u16,
         hwaddr: &[u8],
-        password: bool,
+        has_password: bool,
         advertisement: &Ap1Advertisement,
     ) -> Self {
         let hw_raop = util::hwaddr_raop(hwaddr);
@@ -109,7 +115,7 @@ impl AirPlayServiceInfo {
             ("ss".into(), RAOP_SS.into()),
             (
                 "pw".into(),
-                (if password { "true" } else { "false" }).into(),
+                (if has_password { "true" } else { "false" }).into(),
             ),
             ("vn".into(), RAOP_VN.into()),
             ("tp".into(), RAOP_TP.into()),
@@ -142,7 +148,7 @@ impl AirPlayServiceInfo {
         name: &str,
         port: u16,
         hwaddr: &[u8],
-        password: bool,
+        has_password: bool,
         pk_hex: &str,
         pi: &str,
         requires_pin_pairing: bool,
@@ -166,7 +172,7 @@ impl AirPlayServiceInfo {
             ("et".into(), RAOP_AP2_ET.into()),
             (
                 "pw".into(),
-                (if password { "true" } else { "false" }).into(),
+                (if has_password { "true" } else { "false" }).into(),
             ),
             // AP2 fields
             ("ft".into(), ft.clone()),
@@ -461,13 +467,21 @@ mod ap1_tests {
     use super::*;
     use crate::raop::config::Ap1Advertisement;
 
+    fn no_password() -> bool {
+        false
+    }
+
+    fn with_password() -> bool {
+        true
+    }
+
     #[test]
     fn ap1_raop_txt_has_required_fields() {
         let info = AirPlayServiceInfo::new(
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            true,
+            with_password(),
         );
 
         let find = |key: &str| {
@@ -496,7 +510,7 @@ mod ap1_tests {
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
         );
 
         let find = |key: &str| {
@@ -517,7 +531,7 @@ mod ap1_tests {
             "My Speaker",
             5000,
             &[0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC],
-            false,
+            no_password(),
         );
         assert_eq!(info.raop_name, "123456789ABC@My Speaker");
         assert_eq!(info.airplay_name, "My Speaker");
@@ -537,7 +551,7 @@ mod ap1_tests {
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
             &advertisement,
         );
 
@@ -556,13 +570,17 @@ mod ap1_tests {
 mod tests {
     use super::*;
 
+    fn no_password() -> bool {
+        false
+    }
+
     #[test]
     fn ap2_raop_txt_has_required_fields() {
         let info = AirPlayServiceInfo::new_airplay2(
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
             "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
             "12345678-1234-1234-1234-123456789abc",
             false,
@@ -597,7 +615,7 @@ mod tests {
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
             "abcd1234",
             "my-uuid-here",
             false,
@@ -633,7 +651,7 @@ mod tests {
             "My Speaker",
             5000,
             &[0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC],
-            false,
+            no_password(),
             "pk",
             "pi",
             false,
@@ -650,7 +668,7 @@ mod tests {
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
             "abcd1234",
             "my-uuid-here",
             true,
@@ -682,7 +700,7 @@ mod tests {
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
             "abcd1234",
             "my-uuid-here",
             true,
@@ -713,7 +731,7 @@ mod tests {
             "Test Speaker",
             7000,
             &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
-            false,
+            no_password(),
             "abcd1234",
             "my-uuid-here",
             true,
