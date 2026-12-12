@@ -1,5 +1,6 @@
 //! Async TCP server with TLS-like encrypt/decrypt hooks for RTSP connections.
 
+use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -290,10 +291,11 @@ impl HttpServer {
 
         // Determine bind addresses
         let addrs: Vec<IpAddr> = if self.bind_config.bind_addrs.is_empty() {
-            // Default: all IPv4 + all IPv6
+            // Default: all IPv6 + all IPv4. On dual-stack kernels this lets
+            // one IPv6 wildcard socket serve both families.
             vec![
-                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
                 IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             ]
         } else {
             self.bind_config.bind_addrs.clone()
@@ -301,13 +303,34 @@ impl HttpServer {
 
         // Bind first listener (with optional port auto-sensing)
         let first = bind_listener(addrs[0], bind_port, auto_port).await?;
+        let first_addr = first.local_addr()?;
         let actual_port = first.local_addr()?.port();
 
         // Bind remaining listeners on the same port (no auto-sensing)
         let mut listeners = vec![first];
         for &addr in &addrs[1..] {
+            if should_skip_redundant_dual_stack_bind(first_addr.ip(), addr) {
+                tracing::debug!(
+                    first = %first_addr.ip(),
+                    skipped = %addr,
+                    "Skipping redundant wildcard bind on dual-stack host"
+                );
+                continue;
+            }
             match bind_listener(addr, actual_port, false).await {
                 Ok(l) => listeners.push(l),
+                Err(NetworkError::Io(e))
+                    if e.kind() == ErrorKind::AddrInUse
+                        && dual_stack_ipv6_wildcard_enabled()
+                        && first_addr.ip().is_unspecified()
+                        && addr.is_unspecified() =>
+                {
+                    tracing::debug!(
+                        first = %first_addr.ip(),
+                        skipped = %addr,
+                        "Skipping redundant wildcard bind after Address already in use"
+                    );
+                }
                 Err(e) => tracing::warn!(%addr, "Failed to bind additional listener: {e}"),
             }
         }
@@ -353,6 +376,27 @@ impl HttpServer {
             let _ = tx.send(true);
         }
         self.running = false;
+    }
+}
+
+fn should_skip_redundant_dual_stack_bind(first: IpAddr, next: IpAddr) -> bool {
+    dual_stack_ipv6_wildcard_enabled()
+        && first.is_unspecified()
+        && next.is_unspecified()
+        && first.is_ipv6()
+        && next.is_ipv4()
+}
+
+fn dual_stack_ipv6_wildcard_enabled() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string("/proc/sys/net/ipv6/bindv6only")
+            .map(|raw| raw.trim() == "0")
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
     }
 }
 
@@ -780,5 +824,24 @@ mod tests {
 
         server.stop().await;
         assert!(!server.is_running());
+    }
+
+    #[test]
+    fn skips_only_ipv6_to_ipv4_wildcard_pair() {
+        assert_eq!(
+            should_skip_redundant_dual_stack_bind(
+                IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+                IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+            ),
+            dual_stack_ipv6_wildcard_enabled()
+        );
+        assert!(!should_skip_redundant_dual_stack_bind(
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+            IpAddr::V6(Ipv6Addr::UNSPECIFIED)
+        ));
+        assert!(!should_skip_redundant_dual_stack_bind(
+            IpAddr::V4(Ipv4Addr::LOCALHOST),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        ));
     }
 }
