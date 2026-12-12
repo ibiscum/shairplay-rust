@@ -207,6 +207,10 @@ cargo publish --workspace --locked --dry-run
 3) Create a fresh qualification tag (never reuse/move):
 
 ```bash
+git checkout main
+git pull --ff-only origin main
+# run your qualification checks
+
 # Example only; replace version/sequence
 git tag v0.10.1-ibiscum.1
 git push origin v0.10.1-ibiscum.1
