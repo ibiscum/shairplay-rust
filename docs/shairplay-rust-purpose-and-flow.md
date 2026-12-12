@@ -54,6 +54,53 @@ Typical startup and stream lifecycle:
 - AP2 mode adds pairing, encrypted RTSP transport, buffered audio behavior, and AP2 state.
 - Both paths converge to the same application-facing audio callback model.
 
+## Feature Flags and Gated Modules
+
+Feature definitions live in `[features]` in `Cargo.toml`:
+
+- `default = ["fairplay"]`
+- `fairplay`
+- `pipewire-auth-setup-compat`
+- `diagnostic-headers`
+- `dangerous-raw-headers` (implies `diagnostic-headers`)
+- `resample`
+- `ap2` (implies `resample`)
+- `video` (implies `ap2`)
+- `hls` (implies `video`)
+
+Primary module gating in `src/`:
+
+- `fairplay`:
+  - Default-on path for FairPlay crypto in `src/crypto/fairplay.rs` (wired by build feature and runtime capability surface).
+- `pipewire-auth-setup-compat`:
+  - `src/raop/auth_setup.rs`
+  - integration compatibility matrix under `tests/integration/auth_setup/enabled.rs`
+- `diagnostic-headers`:
+  - `src/net/protocol_diagnostics.rs`
+  - `HeaderDiagnostics` re-export in `src/lib.rs`
+- `dangerous-raw-headers`:
+  - extends diagnostics behavior in `src/net/protocol_diagnostics.rs` (debug/assertion-focused raw header visibility)
+- `resample`:
+  - `src/codec/resample.rs`
+- `ap2`:
+  - `src/raop/audio_pipeline.rs`
+  - `src/raop/buffered_audio.rs`
+  - `src/raop/handlers_ap2.rs`
+  - `src/raop/realtime_audio.rs`
+  - `src/net/features.rs`
+  - `src/net/ptp.rs`
+  - `src/crypto/chacha_transport.rs`
+  - `src/crypto/pairing_homekit.rs`
+  - `src/crypto/tlv.rs`
+- `video`:
+  - `src/raop/video.rs`
+  - `src/raop/video_stream.rs`
+  - `src/crypto/video_cipher.rs`
+  - `src/crypto/video_key.rs`
+- `hls`:
+  - `src/raop/hls.rs`
+  - `src/raop/handlers_hls.rs`
+
 ## Developer Workflow
 
 Expected day-to-day flow in this repository:

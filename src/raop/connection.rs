@@ -225,7 +225,7 @@ impl HttpdCallbacks for RaopShared {
             #[cfg(feature = "ap2")]
             cipher: None,
             #[cfg(feature = "ap2")]
-            pending_secret: None,
+            pending_encrypt_activation: false,
         }))
     }
 }
@@ -239,7 +239,7 @@ struct RaopConnectionHandler {
     #[cfg(feature = "ap2")]
     cipher: Option<crate::crypto::chacha_transport::EncryptedChannel>,
     #[cfg(feature = "ap2")]
-    pending_secret: Option<Vec<u8>>,
+    pending_encrypt_activation: bool,
 }
 
 impl Drop for RaopConnectionHandler {
@@ -277,9 +277,10 @@ impl ConnectionHandler for RaopConnectionHandler {
         // Queue encryption activation for AFTER this response is sent
         #[cfg(feature = "ap2")]
         if self.cipher.is_none()
-            && let Some(secret) = &self.conn.ap2_shared_secret
+            && !self.pending_encrypt_activation
+            && self.conn.ap2_shared_secret.is_some()
         {
-            self.pending_secret = Some(secret.as_slice().to_vec());
+            self.pending_encrypt_activation = true;
         }
 
         resp
@@ -299,18 +300,21 @@ impl ConnectionHandler for RaopConnectionHandler {
     fn after_response(&mut self) {
         #[cfg(feature = "ap2")]
         if self.cipher.is_none()
-            && let Some(secret) = self.pending_secret.take()
+            && self.pending_encrypt_activation
         {
-            tracing::debug!(
-                secret_len = secret.len(),
-                "Activating cipher from pending_secret"
-            );
-            match crate::crypto::chacha_transport::EncryptedChannel::control(&secret) {
-                Ok(ch) => {
-                    tracing::info!("Encrypted RTSP transport activated");
-                    self.cipher = Some(ch);
+            self.pending_encrypt_activation = false;
+            if let Some(secret) = &self.conn.ap2_shared_secret {
+                tracing::debug!(
+                    secret_len = secret.len(),
+                    "Activating cipher from pending shared secret"
+                );
+                match crate::crypto::chacha_transport::EncryptedChannel::control(secret.as_slice()) {
+                    Ok(ch) => {
+                        tracing::info!("Encrypted RTSP transport activated");
+                        self.cipher = Some(ch);
+                    }
+                    Err(e) => tracing::warn!("Failed to create cipher: {e}"),
                 }
-                Err(e) => tracing::warn!("Failed to create cipher: {e}"),
             }
         }
     }

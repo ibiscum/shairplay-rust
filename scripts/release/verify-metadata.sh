@@ -44,6 +44,11 @@ is_prerelease=false
 [[ "$release_version" == *-* ]] && is_prerelease=true
 [[ "$verify_registry" != true || "$is_prerelease" == true ]] ||
     fail 'registry verification is reserved for non-publishing prerelease tests'
+if [[ "$verify_registry" == true ]]; then
+    prerelease=${release_version#"$core"-}
+    [[ "$prerelease" =~ ^ibiscum\.[1-9][0-9]*$ ]] ||
+        fail 'registry verification requires prerelease tags in the form -ibiscum.N'
+fi
 
 {
     printf 'crate_name=%s\n' "$crate_name"

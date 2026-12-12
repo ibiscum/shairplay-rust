@@ -57,7 +57,8 @@ run_case() {
 }
 
 for tag in v1.2.3 v1.2.3+build.1 v1.2.3+build-1 v1.2.3+build--1 \
-    v1.2.3-rc.1 v1.2.3-rc.1+build-1 v1.2.3-0 v1.2.3-0alpha; do
+    v1.2.3-rc.1 v1.2.3-rc.1+build-1 v1.2.3-0 v1.2.3-0alpha \
+    v1.2.3-ibiscum.1; do
     git -c tag.gpgSign=false tag "$tag" "$commit"
 done
 git -c tag.gpgSign=false tag --annotate v1.2.3+annotated -m 'Annotated fixture' "$commit"
@@ -74,11 +75,13 @@ run_case prerelease-with-build-metadata v1.2.3-rc.1+build-1 success true
 run_case numeric-prerelease v1.2.3-0 success true
 run_case alphanumeric-prerelease v1.2.3-0alpha success true
 run_case annotated-tag v1.2.3+annotated success false
-run_case trusted-publishing-preflight v1.2.3-rc.1 success true tag true
+run_case trusted-publishing-preflight v1.2.3-ibiscum.1 success true tag true
 run_case no-stable-test-bypass v1.2.3 failure \
     'registry verification is reserved for non-publishing prerelease tests' tag true
 run_case no-build-metadata-test-bypass v1.2.3+build-1 failure \
     'registry verification is reserved for non-publishing prerelease tests' tag true
+run_case wrong-prerelease-namespace v1.2.3-rc.1 failure \
+    'registry verification requires prerelease tags in the form -ibiscum.N' tag true
 run_case invalid-boolean v1.2.3 failure 'registry verification must be true or false' tag yes
 run_case branch-dispatch v1.2.3 failure 'expected a canonical v-prefixed SemVer tag' branch
 run_case missing-tag v1.2.3+missing failure 'tag must resolve to a commit'

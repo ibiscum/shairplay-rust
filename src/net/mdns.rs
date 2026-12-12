@@ -459,6 +459,7 @@ impl Drop for MdnsService {
 #[cfg(test)]
 mod ap1_tests {
     use super::*;
+    use crate::raop::config::Ap1Advertisement;
 
     #[test]
     fn ap1_raop_txt_has_required_fields() {
@@ -520,6 +521,34 @@ mod ap1_tests {
         );
         assert_eq!(info.raop_name, "123456789ABC@My Speaker");
         assert_eq!(info.airplay_name, "My Speaker");
+    }
+
+    #[test]
+    fn ap1_custom_advertisement_controls_cn_and_et_txt() {
+        let advertisement = Ap1Advertisement::try_new(
+            Some(vec![crate::raop::Ap1Codec::Alac]),
+            Some(vec![
+                crate::raop::Ap1Encryption::FairPlay,
+                crate::raop::Ap1Encryption::Rsa,
+            ]),
+        )
+        .unwrap();
+        let info = AirPlayServiceInfo::new_with_ap1_advertisement(
+            "Test Speaker",
+            7000,
+            &[0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF],
+            false,
+            &advertisement,
+        );
+
+        let find = |key: &str| {
+            info.raop_txt
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(find("cn"), Some("1"));
+        assert_eq!(find("et"), Some("3,1"));
     }
 }
 

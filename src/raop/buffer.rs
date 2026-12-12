@@ -64,8 +64,8 @@ enum Codec {
 
 /// Validated codec parameters parsed from the SDP `rtpmap` attribute.
 enum CodecConfig {
-    Alac,
-    Pcm(PcmConfig),
+    Alac { payload_type: u8 },
+    Pcm { payload_type: u8, config: PcmConfig },
 }
 
 /// A single slot in the circular buffer holding one decoded audio frame.
@@ -97,7 +97,7 @@ fn seqnum_cmp(s1: u16, s2: u16) -> i16 {
 /// Parse the SDP `fmtp` attribute into an ALAC configuration.
 /// Format: `96 <frame_length> <compat_version> <bit_depth> <pb> <mb> <kb> <channels> <max_run> <max_frame_bytes> <avg_bitrate> <sample_rate>`.
 fn parse_fmtp(fmtp: &str) -> Option<AlacConfig> {
-    let vals: Vec<&str> = fmtp.split(' ').collect();
+    let vals: Vec<&str> = fmtp.split_whitespace().collect();
     if vals.len() < 12 {
         return None;
     }
@@ -153,7 +153,7 @@ fn parse_l16(encoding: &str) -> Option<PcmConfig> {
 /// Parse and validate an SDP `rtpmap` value (`"<payload-type> <encoding>"`).
 fn parse_codec(rtpmap: &str) -> Option<CodecConfig> {
     let mut fields = rtpmap.split_whitespace();
-    fields.next()?.parse::<u8>().ok()?;
+    let payload_type = fields.next()?.parse::<u8>().ok()?;
     let encoding = fields.next()?;
     if fields.next().is_some() {
         return None;
@@ -161,9 +161,12 @@ fn parse_codec(rtpmap: &str) -> Option<CodecConfig> {
 
     let name = encoding.split('/').next()?;
     if name.eq_ignore_ascii_case("AppleLossless") {
-        Some(CodecConfig::Alac)
+        Some(CodecConfig::Alac { payload_type })
     } else {
-        parse_l16(encoding).map(CodecConfig::Pcm)
+        parse_l16(encoding).map(|config| CodecConfig::Pcm {
+            payload_type,
+            config,
+        })
     }
 }
 
@@ -199,6 +202,7 @@ fn build_decoder_info(config: &AlacConfig) -> [u8; 48] {
 pub struct RaopBuffer {
     aes: Option<AesSession>,
     codec: Codec,
+    expected_payload_type: u8,
     is_empty: bool,
     /// Sequence number of the next frame to dequeue (oldest buffered).
     first_seqnum: u16,
@@ -210,6 +214,8 @@ pub struct RaopBuffer {
     /// Number of f32 samples to emit when substituting silence for a lost frame.
     /// Constant for ALAC (fixed frame size); tracks the last real frame for PCM.
     silence_samples: usize,
+    /// Reused decode scratch for ALAC S16 output to avoid per-packet allocations.
+    alac_decode_s16: Vec<u8>,
 }
 
 impl RaopBuffer {
@@ -243,15 +249,19 @@ impl RaopBuffer {
     }
 
     fn build(rtpmap: &str, fmtp: &str, aes: Option<AesSession>) -> Option<Self> {
-        let (codec, frame_capacity, silence_samples) = match parse_codec(rtpmap)? {
-            CodecConfig::Pcm(config) => {
+        let (codec, expected_payload_type, frame_capacity, silence_samples, alac_decode_s16_len) =
+            match parse_codec(rtpmap)? {
+                CodecConfig::Pcm {
+                    payload_type,
+                    config,
+                } => {
                 // PCM frames are variable-length: size each slot to the largest RTP
                 // payload (worst case) so a big packet never overflows the slot.
                 let capacity = (RAOP_PACKET_LEN - 12) / 2;
                 let silence = PCM_DEFAULT_FRAME_SAMPLES * config.num_channels as usize;
-                (Codec::Pcm { config }, capacity, silence)
+                (Codec::Pcm { config }, payload_type, capacity, silence, 0)
             }
-            CodecConfig::Alac => {
+            CodecConfig::Alac { payload_type } => {
                 let config = parse_fmtp(fmtp)?;
                 // ALAC outputs one f32 per sample: frame_length × channels.
                 let frame_samples = config.frame_length as usize * config.num_channels as usize;
@@ -260,11 +270,13 @@ impl RaopBuffer {
                 decoder.set_info(&build_decoder_info(&config));
                 (
                     Codec::Alac { config, decoder },
+                    payload_type,
                     frame_samples,
                     frame_samples,
+                    frame_samples * 2,
                 )
             }
-        };
+            };
 
         let entries = (0..RAOP_BUFFER_LENGTH)
             .map(|_| BufferEntry {
@@ -282,12 +294,14 @@ impl RaopBuffer {
         Some(Self {
             aes,
             codec,
+            expected_payload_type,
             is_empty: true,
             first_seqnum: 0,
             last_seqnum: 0,
             entries,
             frame_capacity,
             silence_samples,
+            alac_decode_s16: vec![0u8; alac_decode_s16_len],
         })
     }
 
@@ -314,6 +328,10 @@ impl RaopBuffer {
         let datalen = data.len();
         if !(12..=RAOP_PACKET_LEN).contains(&datalen) {
             return -1;
+        }
+        let packet_payload_type = data[1] & 0x7f;
+        if packet_payload_type != self.expected_payload_type {
+            return 0;
         }
 
         // Extract sequence number from RTP header bytes 2-3 (big-endian).
@@ -373,18 +391,20 @@ impl RaopBuffer {
         let num_samples = match &mut self.codec {
             Codec::Alac { decoder, .. } => {
                 // ALAC decode → S16LE, then convert to f32 samples.
-                let mut s16_buf = vec![0u8; capacity * 2];
+                if self.alac_decode_s16.len() != capacity * 2 {
+                    self.alac_decode_s16.resize(capacity * 2, 0);
+                }
                 let output_size = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    decoder.decode_frame(&packet_buf, &mut s16_buf)
+                    decoder.decode_frame(&packet_buf, &mut self.alac_decode_s16)
                 }))
                 .unwrap_or(0);
                 if output_size == 0 {
                     return 0;
                 }
-                let limit = output_size.min(s16_buf.len());
+                let limit = output_size.min(self.alac_decode_s16.len());
                 let out = &mut self.entries[idx].audio_buffer;
                 let mut n = 0;
-                for (chunk, out_sample) in s16_buf[..limit]
+                for (chunk, out_sample) in self.alac_decode_s16[..limit]
                     .as_chunks::<2>()
                     .0
                     .iter()
@@ -493,14 +513,18 @@ impl RaopBuffer {
 mod tests {
     use super::*;
 
-    fn pcm_packet(seq: u16, left: i16, right: i16) -> Vec<u8> {
+    fn pcm_packet_with_type(seq: u16, entry_type: u8, left: i16, right: i16) -> Vec<u8> {
         let mut pkt = vec![0u8; 12];
         pkt[0] = 0x80;
-        pkt[1] = 0x60;
+        pkt[1] = entry_type;
         pkt[2..4].copy_from_slice(&seq.to_be_bytes());
         pkt.extend_from_slice(&left.to_be_bytes());
         pkt.extend_from_slice(&right.to_be_bytes());
         pkt
+    }
+
+    fn pcm_packet(seq: u16, left: i16, right: i16) -> Vec<u8> {
+        pcm_packet_with_type(seq, 0x60, left, right)
     }
 
     #[test]
@@ -565,5 +589,26 @@ mod tests {
         buf.flush(-1);
         assert!(buf.is_empty);
         assert!(buf.dequeue(true).is_none());
+    }
+
+    #[test]
+    fn queue_drops_unexpected_payload_type() {
+        let mut buf = RaopBuffer::new_unencrypted("96 L16/44100/2", "").unwrap();
+        assert_eq!(buf.queue(&pcm_packet_with_type(10, 0x61, 1000, -1000), true), 0);
+        assert!(buf.dequeue(true).is_none());
+    }
+
+    #[test]
+    fn queue_accepts_expected_payload_type_with_marker_bit_set() {
+        let mut buf = RaopBuffer::new_unencrypted("96 L16/44100/2", "").unwrap();
+        assert_eq!(buf.queue(&pcm_packet_with_type(10, 0xE0, 1000, -1000), true), 1);
+        let frame = buf.dequeue(true).unwrap();
+        assert_eq!(frame.len(), 2);
+    }
+
+    #[test]
+    fn parse_fmtp_accepts_extra_whitespace() {
+        let fmtp = "96  352\t0  16  40 10 14 2 255 0 0 44100";
+        assert!(RaopBuffer::new_unencrypted("96 AppleLossless", fmtp).is_some());
     }
 }

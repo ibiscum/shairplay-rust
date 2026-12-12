@@ -1,51 +1,44 @@
-# Friendly Fork Runbook (shairplay-rust)
+# Friendly Fork Runbooks (shairplay-rust)
 
-This repository is maintained as a **friendly fork** of:
+Friendly-fork model for this repository:
 
 - upstream: `https://github.com/metaneutrons/shairplay-rust`
 - fork: `https://github.com/ibiscum/shairplay-rust`
 
-Use this runbook to keep syncing upstream while preserving fork-specific changes.
+Use the runbooks below to keep upstream in sync, preserve fork changes, and
+release consistently.
 
 ---
 
-## 1) Confirm this is the right model
+## Runbook 1 — Bootstrap and protect remotes
 
-Use this workflow when all are true:
+### Goal
 
-1. Upstream is active.
-2. You regularly pull upstream changes.
-3. This fork keeps local customizations.
-4. The project identity remains `shairplay-rust` (not a full rebrand/hard fork).
+Set remotes so you can fetch upstream safely and avoid accidental pushes there.
 
----
+### Steps
 
-## 2) Configure remotes safely
-
-Goal:
-
-- fetch from upstream;
-- prevent accidental pushes to upstream.
+1) Set `origin` to this fork and configure `upstream`:
 
 ```bash
-# Ensure origin points to this fork
 git remote set-url origin https://github.com/ibiscum/shairplay-rust.git
 
-# Add (or refresh) upstream
 git remote add upstream https://github.com/metaneutrons/shairplay-rust.git 2>/dev/null || \
 git remote set-url upstream https://github.com/metaneutrons/shairplay-rust.git
+```
 
-# Make upstream non-pushable
+2) Disable upstream push:
+
+```bash
 git remote set-url --push upstream DISABLED
 
-# Block direct URL pushes to upstream
 git config --local url.DISABLED.pushInsteadOf https://github.com/metaneutrons/shairplay-rust
 git config --local --add url.DISABLED.pushInsteadOf https://github.com/metaneutrons/shairplay-rust.git
 git config --local --add url.DISABLED.pushInsteadOf git@github.com:metaneutrons/shairplay-rust.git
 git config --local --add url.DISABLED.pushInsteadOf ssh://git@github.com/metaneutrons/shairplay-rust.git
 ```
 
-Verify:
+3) Verify:
 
 ```bash
 git remote -v
@@ -54,9 +47,15 @@ git fetch --dry-run upstream
 
 ---
 
-## 3) Optional extra guard: pre-push hook
+## Runbook 2 — Optional pre-push guard
 
-Add `.git/hooks/pre-push`:
+### Goal
+
+Hard-stop any accidental push to upstream URLs.
+
+### Steps
+
+1) Create `.git/hooks/pre-push`:
 
 ```sh
 #!/bin/sh
@@ -70,7 +69,7 @@ esac
 exit 0
 ```
 
-Then:
+2) Make executable:
 
 ```bash
 chmod +x .git/hooks/pre-push
@@ -78,100 +77,224 @@ chmod +x .git/hooks/pre-push
 
 ---
 
-## 4) Sync workflow used by this repository
+## Runbook 3 — Sync upstream into `develop`
 
-Typical branch flow here:
+### Goal
 
-- integrate upstream changes on `develop`;
-- promote validated `develop` to `main`.
+Integrate upstream changes while keeping fork-specific work.
 
-Suggested sync sequence:
+### Steps
+
+1) Update refs and switch to `develop`:
 
 ```bash
 git fetch --all --prune
 git checkout develop
 git merge --ff-only origin/develop
+```
+
+2) Merge upstream:
+
+```bash
 git merge upstream/main
 ```
 
-If merge conflicts occur and you want to preserve fork changes by default:
+3) If conflicts occur (fork-first default):
 
 ```bash
-# See conflicted files
 git status --short
-
-# Keep our side for all unresolved files (safe default for this fork)
 git checkout --ours .
-
-# Optionally take upstream for selected files
+# optional selective upstream pickup:
 # git checkout --theirs path/to/file
-
-# Stage conflict resolutions
 git add -A
-
-# Complete merge
 git commit
 ```
 
-For manual conflict editing in specific files:
+4) For manual file-level merge:
 
 ```bash
 git checkout --conflict=merge path/to/file
-# edit file, keep wanted hunks, remove conflict markers
+# edit file, remove conflict markers
 git add path/to/file
 ```
 
-Then run repository validation:
+---
+
+## Runbook 4 — Validate `develop` after sync
+
+### Goal
+
+Confirm merged branch is healthy before promotion.
+
+### Steps
+
+Run:
 
 ```bash
 cargo test -j1
 cargo clippy -j1 --all-targets -- -D warnings
 ```
 
-When ready to promote:
+---
+
+## Runbook 5 — Promote `develop` to `main`
+
+### Goal
+
+Ship validated `develop` to the release branch.
+
+### Steps
+
+1) Prepare `main`:
 
 ```bash
 git checkout main
 git merge --ff-only origin/main
+```
+
+2) Merge `develop`:
+
+```bash
 git merge --no-ff develop
+```
+
+3) Push:
+
+```bash
 git push origin main
 ```
 
 ---
 
-## 5) Versioning and releases in this repository
+## Runbook 6 — Non-publishing release qualification (friendly-fork default)
 
-Do **not** use generic downstream suffix examples like `X.Y.Z-<fork>.N` here.
+### Goal
 
-This repository follows its own documented release process:
+Qualify releases without publishing to any crate registry.
 
-- production tags: `vX.Y.Z`
-- qualification prerelease tags: `vX.Y.Z-repo-standard-test.N`
-- release orchestration via Release Please + `release.yml`
+### Policy
 
-See [release-process.md](/opt/data/shairplay-rust/docs/release-process.md) for the authoritative rules and recovery guidance.
+- Use **qualification prerelease tags only**: `vX.Y.Z-ibiscum.N`
+- Do **not** claim crates.io publication evidence.
+- This manual path has **no Release Please dependency**.
+- Keep evidence in PR/release notes: commit, tag, workflow run, checksums, and
+  explicit non-publishing statement.
+
+### Steps
+
+1) Run local release gates:
+
+```bash
+# one-time install if actionlint is missing
+go install github.com/rhysd/actionlint/cmd/actionlint@latest
+
+# optional: ensure Go bin directory is in PATH for this shell
+export PATH="$HOME/go/bin:$PATH"
+
+bash scripts/release/tests/verify-metadata.sh
+bash scripts/release/tests/verify-candidate.sh
+bash scripts/release/tests/verify-registry.sh
+actionlint
+```
+
+2) Build package artifacts locally (no publish):
+
+```bash
+cargo package --workspace --locked
+cargo publish --workspace --locked --dry-run
+```
+
+3) Create a fresh qualification tag (never reuse/move):
+
+```bash
+# Example only; replace version/sequence
+git tag v0.10.1-ibiscum.1
+git push origin v0.10.1-ibiscum.1
+```
+
+4) Run your manual qualification workflow (CI or local orchestration) and
+record evidence as required by
+[release-process.md](/opt/data/shairplay-rust/docs/release-process.md). Do not
+rely on Release Please automation for this non-publishing path.
 
 ---
 
-## 6) Where fork updates usually appear
+## Runbook 7 — Production release (only if you choose to publish)
 
-When syncing upstream or shipping fork-specific behavior, updates commonly touch:
+### Goal
 
-- `Cargo.toml` / `Cargo.lock`
-- `CHANGELOG.md`
-- protocol/status docs (`AP1-STATUS.md`, `AP2-STATUS.md`, `docs/protocol/`)
-- CI/release files (`.github/workflows/`, release scripts)
+Complete full production qualification per repository policy.
 
-Keep user-visible behavior and documentation aligned.
+### Rule
+
+Follow [release-process.md](/opt/data/shairplay-rust/docs/release-process.md)
+exactly, including registry evidence requirements. Do not manually create or
+edit production tags/workflow runs outside that process.
 
 ---
 
-## 7) Friendly-fork release checklist (repo-specific)
+## Runbook 8 — Quick checklist (day-to-day)
 
-1. Sync upstream into `develop`.
-2. Reconcile/verify fork-specific patches still apply cleanly.
-3. Run validation commands (`cargo test -j1`, `cargo clippy -j1 --all-targets -- -D warnings`).
-4. Update `CHANGELOG.md`.
-5. Promote `develop` to `main`.
-6. Follow [release-process.md](/opt/data/shairplay-rust/docs/release-process.md) for qualification/production release steps.
+1. Sync upstream into `develop` (Runbook 3).
+2. Validate branch (Runbook 4).
+3. Update [CHANGELOG.md](/opt/data/shairplay-rust/CHANGELOG.md).
+4. Promote to `main` (Runbook 5).
+5. Qualify release as non-publishing (Runbook 6), unless full production
+   release is explicitly intended (Runbook 7).
 
+---
+
+## Runbook 9 — Clean up failed deployments
+
+### Goal
+
+Remove failed `release` environment deployments from GitHub when needed.
+
+### Steps
+
+1) List deployment IDs for the `release` environment (force GET):
+
+```bash
+gh api -X GET "repos/ibiscum/shairplay-rust/deployments?environment=release&per_page=100" --paginate --jq '.[].id'
+```
+
+Equivalent form:
+
+```bash
+gh api repos/ibiscum/shairplay-rust/deployments \
+  --method GET \
+  -f environment=release \
+  --paginate \
+  --jq '.[].id'
+```
+
+If you use `-f environment=...` without `--method GET`/`-X GET`, GitHub may
+interpret it as create-deployment and return:
+
+```text
+"ref" wasn't supplied. (HTTP 422)
+```
+
+2) Mark each deployment inactive, then delete:
+
+```bash
+DEPLOY_ID=<id>
+gh api repos/ibiscum/shairplay-rust/deployments/$DEPLOY_ID/statuses -X POST -f state=inactive
+gh api repos/ibiscum/shairplay-rust/deployments/$DEPLOY_ID -X DELETE
+```
+
+3) Optional bulk cleanup:
+
+```bash
+for id in $(gh api -X GET "repos/ibiscum/shairplay-rust/deployments?environment=release&per_page=100" --paginate --jq '.[].id'); do
+  gh api repos/ibiscum/shairplay-rust/deployments/$id/statuses -X POST -f state=inactive || true
+  gh api repos/ibiscum/shairplay-rust/deployments/$id -X DELETE || true
+done
+```
+
+---
+
+## References
+
+- [release-process.md](/opt/data/shairplay-rust/docs/release-process.md)
+- [CHANGELOG.md](/opt/data/shairplay-rust/CHANGELOG.md)

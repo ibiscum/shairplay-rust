@@ -40,7 +40,8 @@ cargo publish --workspace --locked --dry-run
 
 After the exact candidate commit passes PR CI, create a new qualification tag
 whose core equals the current manifest version and whose suffix is
-`repo-standard-test.N` (for example `v0.10.1-repo-standard-test.1`).
+`ibiscum.N` (for example `v0.10.1-ibiscum.1`) for this non-publishing fork
+branch.
 Qualification tags must be prereleases (`-...`), not build metadata (`+...`),
 because `verify-registry=true` is only allowed on non-publishing prerelease
 tests. Check remote tags first; never reuse or move a test tag.

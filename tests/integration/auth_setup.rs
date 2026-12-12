@@ -125,13 +125,6 @@ async fn read_response(client: &mut BufReader<TcpStream>) -> Response {
     .expect("response deadline")
 }
 
-#[cfg(feature = "ap2")]
-pub(super) async fn read_success_response_body(client: &mut BufReader<TcpStream>) -> Vec<u8> {
-    let response = read_response(client).await;
-    assert_eq!(response.status, 200, "buffered SETUP response status");
-    response.body
-}
-
 #[test]
 fn source_probe_survives_every_request_split() {
     let body = probe();
@@ -251,9 +244,9 @@ async fn unavailable_probe_in_explicit_ap1_mode_keeps_et_unchanged() {
     server.stop().await;
 }
 
-fn authorization(nonce: &str, password: &str) -> String {
+fn authorization(nonce: &str, credential: &str) -> String {
     // Independent client calculation: do not ask the server validator for its answer.
-    let ha1 = hex::encode(Md5::digest(format!("user:airplay:{password}")));
+    let ha1 = hex::encode(Md5::digest(format!("user:airplay:{credential}")));
     let ha2 = hex::encode(Md5::digest(b"POST:/auth-setup"));
     let response = hex::encode(Md5::digest(format!("{ha1}:{nonce}:{ha2}")));
     format!(
@@ -300,13 +293,13 @@ async fn verify_digest(enabled: bool) {
         .unwrap();
 
     let authorized_status = if enabled { 200 } else { 404 };
-    for (cseq, password, expected) in [
+    for (cseq, credential, expected) in [
         (3, "incorrect", 401),
         (4, "test-password", authorized_status),
     ] {
         write(
             &mut client,
-            &request(cseq, Some(&authorization(nonce, password))),
+            &request(cseq, Some(&authorization(nonce, credential))),
         )
         .await;
         read_response(&mut client)

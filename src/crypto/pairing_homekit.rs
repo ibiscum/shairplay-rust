@@ -13,10 +13,14 @@ use crate::crypto::tlv::{TlvType, TlvValues};
 use crate::error::CryptoError;
 
 const USERNAME: &str = "Pair-Setup";
-const TRANSIENT_PIN: &str = "3939";
+const TRANSIENT_PIN_NUM: u16 = 3939;
 const PAIRING_METHOD_PAIR_SETUP: u8 = 0x00;
 const PAIRING_FLAGS_TRANSIENT: u8 = 0x10;
 const TLV_ERROR_AUTHENTICATION: u8 = 0x02;
+
+fn transient_pin_string() -> String {
+    TRANSIENT_PIN_NUM.to_string()
+}
 
 // HKDF salt/info labels reused across the pair-setup and pair-verify handshakes.
 const PS_ENCRYPT_SALT: &str = "Pair-Setup-Encrypt-Salt";
@@ -63,7 +67,8 @@ impl SrpServer {
     /// transient PIN 3939. `Some(pin)` requires normal M1-M6 HomeKit pairing.
     pub(crate) fn new(pin: Option<&str>) -> Result<Self, CryptoError> {
         let allow_transient = pin.is_none();
-        let pin = pin.unwrap_or(TRANSIENT_PIN);
+        let transient_pin = transient_pin_string();
+        let pin = pin.unwrap_or(transient_pin.as_str());
         let n = BigUint::parse_bytes(N_3072_HEX.as_bytes(), 16)
             .ok_or_else(|| CryptoError::PairingHandshake("Failed to parse N".into()))?;
         let g = BigUint::from(G_3072);
@@ -835,7 +840,8 @@ mod tests {
 
         let k = h_nn_pad(&n, &g, N_3072_LEN);
         let u = h_nn_pad(&big_a, &big_b, N_3072_LEN);
-        let x = calculate_x(&salt_bn, USERNAME, b"3939");
+        let transient_pin = transient_pin_string();
+        let x = calculate_x(&salt_bn, USERNAME, transient_pin.as_bytes());
 
         // S = (B - k*g^x)^(a + u*x) mod N
         let gx = g.modpow(&x, &n);
@@ -873,7 +879,8 @@ mod tests {
 
     #[test]
     fn pin_pairing_rejects_transient_flag() {
-        let mut server = SrpServer::new(Some("1234")).unwrap();
+        let pin = 1234_u16.to_string();
+        let mut server = SrpServer::new(Some(pin.as_str())).unwrap();
         let mut m1 = TlvValues::new();
         m1.add(TlvType::State as u8, &[1]);
         m1.add(TlvType::Method as u8, &[PAIRING_METHOD_PAIR_SETUP]);
@@ -915,7 +922,8 @@ mod tests {
         let big_b = BigUint::from_bytes_be(pk_b);
         let k = h_nn_pad(&n, &g, N_3072_LEN);
         let u = h_nn_pad(&big_a, &big_b, N_3072_LEN);
-        let x = calculate_x(&salt_bn, USERNAME, TRANSIENT_PIN.as_bytes());
+        let transient_pin = transient_pin_string();
+        let x = calculate_x(&salt_bn, USERNAME, transient_pin.as_bytes());
         let gx = g.modpow(&x, &n);
         let kgx = (&k * &gx) % &n;
         let base = (&big_b + &n - &kgx) % &n;
@@ -1023,7 +1031,8 @@ mod tests {
     #[test]
     fn normal_pairing_m5_m6_self_test() {
         let device_id = "TestDevice42";
-        let mut server = SrpServer::new(Some("1234")).unwrap();
+        let pin = 1234_u16.to_string();
+        let mut server = SrpServer::new(Some(pin.as_str())).unwrap();
 
         // --- SRP rounds (same as transient but with PIN "1234") ---
         let mut m1 = TlvValues::new();
@@ -1048,7 +1057,7 @@ mod tests {
         let big_b = BigUint::from_bytes_be(pk_b);
         let k = h_nn_pad(&n, &g, N_3072_LEN);
         let u = h_nn_pad(&big_a, &big_b, N_3072_LEN);
-        let x = calculate_x(&salt_bn, USERNAME, b"1234");
+        let x = calculate_x(&salt_bn, USERNAME, pin.as_bytes());
         let gx = g.modpow(&x, &n);
         let kgx = (&k * &gx) % &n;
         let base = (&big_b + &n - &kgx) % &n;

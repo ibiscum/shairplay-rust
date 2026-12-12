@@ -1480,6 +1480,66 @@ mod tests {
     }
 
     #[test]
+    fn build_update_info_message_uses_config_status_flags() {
+        let msg = build_update_info_message(true, true).expect("updateInfo should build");
+        let header_end = msg
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .expect("rtsp header terminator")
+            + 4;
+        let plist: plist::Value = plist::from_bytes(&msg[header_end..]).expect("valid binary plist");
+        let dict = plist.as_dictionary().expect("plist dictionary");
+        let value = dict
+            .get("value")
+            .and_then(|v| v.as_dictionary())
+            .expect("value dictionary");
+        let status_flags = value
+            .get("statusFlags")
+            .and_then(|v| v.as_signed_integer())
+            .expect("statusFlags integer");
+        assert_eq!(
+            status_flags as u32,
+            crate::raop::config::ap2_status_flags(true, true)
+        );
+    }
+
+    #[test]
+    fn handle_info_status_flags_follow_pairing_store_state() {
+        let mut conn = test_connection();
+        let req = request_without_body("GET", "/info");
+
+        let mut resp_unpaired = HttpResponse::new("RTSP/1.0", 200, "OK");
+        let body_unpaired = handle_info(&mut conn, &req, &mut resp_unpaired).expect("info body");
+        let plist_unpaired: plist::Value = plist::from_bytes(&body_unpaired).expect("plist");
+        let dict_unpaired = plist_unpaired.as_dictionary().expect("dict");
+        let unpaired_flags = dict_unpaired
+            .get("statusFlags")
+            .and_then(|v| v.as_signed_integer())
+            .expect("statusFlags");
+        assert_eq!(
+            unpaired_flags as u32,
+            crate::raop::config::ap2_status_flags(true, false)
+        );
+
+        conn.shared
+            .pairing_store
+            .put("client", [7u8; 32]);
+
+        let mut resp_paired = HttpResponse::new("RTSP/1.0", 200, "OK");
+        let body_paired = handle_info(&mut conn, &req, &mut resp_paired).expect("info body");
+        let plist_paired: plist::Value = plist::from_bytes(&body_paired).expect("plist");
+        let dict_paired = plist_paired.as_dictionary().expect("dict");
+        let paired_flags = dict_paired
+            .get("statusFlags")
+            .and_then(|v| v.as_signed_integer())
+            .expect("statusFlags");
+        assert_eq!(
+            paired_flags as u32,
+            crate::raop::config::ap2_status_flags(true, true)
+        );
+    }
+
+    #[test]
     fn handle_pair_pin_start_and_record_add_expected_headers() {
         let mut conn = test_connection();
 

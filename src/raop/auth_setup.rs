@@ -46,8 +46,7 @@ pub(super) fn handle(
     request: &HttpRequest,
     response: &mut HttpResponse,
 ) -> Option<Vec<u8>> {
-    let valid_type = has_expected_content_type(request);
-    if !valid_type || request.data() != Some(PIPEWIRE_PROBE.as_slice()) {
+    if !has_expected_content_type(request) || request.data() != Some(PIPEWIRE_PROBE.as_slice()) {
         *response =
             super::rtsp::new_response(400, "Bad Request", request.header("CSeq").unwrap_or("0"));
         response.add_header("Connection", "close");

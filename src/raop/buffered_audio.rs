@@ -21,6 +21,10 @@ use crate::raop::audio_pipeline::{NONCE_TRAIL_LEN, RTP_HEADER_LEN, decrypt_rtp_c
 use crate::raop::{AudioCodec, AudioFormat, AudioHandler};
 use crate::util::now_ns;
 
+const AP2_SEQ_MASK: u32 = 0x7F_FFFF;
+const MAX_BUFFERED_FRAMES: usize = 2048;
+const ANCHOR_TIME_MAX_SKEW_NS: u64 = 10_000_000_000; // 10 seconds
+
 #[derive(Debug, Clone)]
 /// Output configuration passed from the server builder.
 pub(crate) struct OutputConfig {
@@ -68,6 +72,7 @@ struct PlayoutState {
 #[derive(Clone)]
 struct BufferedFrame {
     samples: Vec<f32>,
+    seq: u32,
     ssrc: AudioSsrc,
     decoder_kind: &'static str,
     plaintext_len: usize,
@@ -490,6 +495,7 @@ fn make_buffered_frame(samples: Vec<f32>) -> BufferedFrame {
     let (enqueue_amp_min, enqueue_amp_max) = amplitude_min_max(&samples);
     BufferedFrame {
         samples,
+        seq: 0,
         ssrc: AudioSsrc::None,
         decoder_kind: "test",
         plaintext_len: 0,
@@ -508,6 +514,36 @@ fn make_buffered_frame(samples: Vec<f32>) -> BufferedFrame {
     }
 }
 
+fn choose_anchor_local_ns(anchor_time_ns: u64, now_ns_local: u64) -> u64 {
+    if anchor_time_ns == 0 {
+        return now_ns_local;
+    }
+
+    if anchor_time_ns.abs_diff(now_ns_local) <= ANCHOR_TIME_MAX_SKEW_NS {
+        anchor_time_ns
+    } else {
+        now_ns_local
+    }
+}
+
+fn seq_in_inclusive_range(seq: u32, from_seq: u32, until_seq: u32) -> bool {
+    let seq = seq & AP2_SEQ_MASK;
+    let from_seq = from_seq & AP2_SEQ_MASK;
+    let until_seq = until_seq & AP2_SEQ_MASK;
+
+    if from_seq <= until_seq {
+        seq >= from_seq && seq <= until_seq
+    } else {
+        seq >= from_seq || seq <= until_seq
+    }
+}
+
+fn trim_buffer_to_budget(s: &mut PlayoutState) {
+    while s.buffer.len() > MAX_BUFFERED_FRAMES {
+        let _ = s.buffer.pop_first();
+    }
+}
+
 fn apply_playout_command(
     s: &mut PlayoutState,
     cmd: PlayoutCommand,
@@ -516,7 +552,7 @@ fn apply_playout_command(
     match cmd {
         PlayoutCommand::SetRate {
             anchor_rtp,
-            anchor_time_ns: _,
+            anchor_time_ns,
             rate,
         } => {
             s.anchor_rtp = anchor_rtp;
@@ -531,7 +567,7 @@ fn apply_playout_command(
                     let lead_frames = s.sample_rate / 10; // 100ms lead
                     s.anchor_rtp = first_ts.wrapping_sub(lead_frames);
                 }
-                s.anchor_local_ns = now_ns_fn();
+                s.anchor_local_ns = choose_anchor_local_ns(anchor_time_ns, now_ns_fn());
                 let stale: Vec<u32> = s
                     .buffer
                     .keys()
@@ -556,9 +592,9 @@ fn apply_playout_command(
         } => {
             let keys: Vec<u32> = s
                 .buffer
-                .keys()
-                .filter(|&&ts| ts >= from_seq && ts <= until_seq)
-                .copied()
+                .iter()
+                .filter(|(_, frame)| seq_in_inclusive_range(frame.seq, from_seq, until_seq))
+                .map(|(&ts, _)| ts)
                 .collect();
             for k in &keys {
                 s.buffer.remove(k);
@@ -688,6 +724,7 @@ async fn receive_loop(
         }
 
         let timestamp = u32::from_be_bytes([packet[4], packet[5], packet[6], packet[7]]);
+        let seq = u32::from_be_bytes([packet[0], packet[1], packet[2], packet[3]]) & AP2_SEQ_MASK;
         let ssrc_val = u32::from_be_bytes([packet[8], packet[9], packet[10], packet[11]]);
         let ssrc = AudioSsrc::from_u32(ssrc_val);
 
@@ -839,6 +876,7 @@ async fn receive_loop(
                 timestamp,
                 BufferedFrame {
                     samples,
+                    seq,
                     ssrc: current_ssrc,
                     decoder_kind,
                     plaintext_len: plaintext.len(),
@@ -856,6 +894,7 @@ async fn receive_loop(
                     aac_best_peak,
                 },
             );
+            trim_buffer_to_budget(&mut s);
             cvar.notify_all();
         }
     }
@@ -928,6 +967,7 @@ fn delivery_loop(
                 let (process_amp_min, process_amp_max) = amplitude_min_max(&frame.samples);
                 debug!(
                     timestamp,
+                    seq = frame.seq,
                     ssrc = ?frame.ssrc,
                     decoder_kind = frame.decoder_kind,
                     sample_count = frame.samples.len(),
@@ -1039,9 +1079,15 @@ mod tests {
     #[test]
     fn apply_playout_command_flush_and_stop_paths() {
         let mut s = fresh_state();
-        s.buffer.insert(100, make_buffered_frame(vec![0.1]));
-        s.buffer.insert(200, make_buffered_frame(vec![0.2]));
-        s.buffer.insert(300, make_buffered_frame(vec![0.3]));
+        let mut f1 = make_buffered_frame(vec![0.1]);
+        f1.seq = 100;
+        s.buffer.insert(100, f1);
+        let mut f2 = make_buffered_frame(vec![0.2]);
+        f2.seq = 200;
+        s.buffer.insert(200, f2);
+        let mut f3 = make_buffered_frame(vec![0.3]);
+        f3.seq = 300;
+        s.buffer.insert(300, f3);
 
         let keep = apply_playout_command(
             &mut s,
@@ -1096,14 +1142,18 @@ mod tests {
         assert!(keep);
         assert_eq!(s.rate, 1);
         assert_eq!(s.anchor_rtp, 777);
-        assert_eq!(s.anchor_local_ns, 111);
+        assert_eq!(s.anchor_local_ns, 321);
     }
 
     #[test]
     fn apply_playout_command_flush_sets_pending_even_without_matching_frames() {
         let mut s = fresh_state();
-        s.buffer.insert(100, make_buffered_frame(vec![0.1]));
-        s.buffer.insert(200, make_buffered_frame(vec![0.2]));
+        let mut f1 = make_buffered_frame(vec![0.1]);
+        f1.seq = 100;
+        s.buffer.insert(100, f1);
+        let mut f2 = make_buffered_frame(vec![0.2]);
+        f2.seq = 200;
+        s.buffer.insert(200, f2);
 
         let keep = apply_playout_command(
             &mut s,
@@ -1117,6 +1167,83 @@ mod tests {
         assert!(s.flush_pending);
         assert!(s.buffer.contains_key(&100));
         assert!(s.buffer.contains_key(&200));
+    }
+
+    #[test]
+    fn apply_playout_command_set_rate_uses_anchor_time_when_close_to_local_time() {
+        let mut s = fresh_state();
+        let local_now = 50_000u64;
+        let anchor = local_now + 1_000u64;
+        let keep = apply_playout_command(
+            &mut s,
+            PlayoutCommand::SetRate {
+                anchor_rtp: 777,
+                anchor_time_ns: anchor,
+                rate: 1,
+            },
+            || local_now,
+        );
+        assert!(keep);
+        assert_eq!(s.anchor_local_ns, anchor);
+    }
+
+    #[test]
+    fn apply_playout_command_set_rate_falls_back_to_local_now_for_far_anchor_time() {
+        let mut s = fresh_state();
+        let local_now = 50_000u64;
+        let far_anchor = local_now + ANCHOR_TIME_MAX_SKEW_NS + 1;
+        let keep = apply_playout_command(
+            &mut s,
+            PlayoutCommand::SetRate {
+                anchor_rtp: 777,
+                anchor_time_ns: far_anchor,
+                rate: 1,
+            },
+            || local_now,
+        );
+        assert!(keep);
+        assert_eq!(s.anchor_local_ns, local_now);
+    }
+
+    #[test]
+    fn apply_playout_command_flush_filters_by_ap2_sequence_not_timestamp_key() {
+        let mut s = fresh_state();
+        let mut keep = make_buffered_frame(vec![0.1]);
+        keep.seq = 50;
+        s.buffer.insert(10_000, keep);
+        let mut drop = make_buffered_frame(vec![0.2]);
+        drop.seq = 300;
+        s.buffer.insert(20_000, drop);
+
+        let keep_running = apply_playout_command(
+            &mut s,
+            PlayoutCommand::Flush {
+                from_seq: 200,
+                until_seq: 400,
+            },
+            now_ns,
+        );
+        assert!(keep_running);
+        assert!(s.buffer.contains_key(&10_000));
+        assert!(!s.buffer.contains_key(&20_000));
+    }
+
+    #[test]
+    fn trim_buffer_to_budget_discards_oldest_timestamp_entries() {
+        let mut s = fresh_state();
+        for ts in 0..(MAX_BUFFERED_FRAMES + 3) as u32 {
+            let mut frame = make_buffered_frame(vec![0.1]);
+            frame.seq = ts;
+            s.buffer.insert(ts, frame);
+        }
+
+        trim_buffer_to_budget(&mut s);
+
+        assert_eq!(s.buffer.len(), MAX_BUFFERED_FRAMES);
+        assert!(!s.buffer.contains_key(&0));
+        assert!(!s.buffer.contains_key(&1));
+        assert!(!s.buffer.contains_key(&2));
+        assert!(s.buffer.contains_key(&3));
     }
 
     #[test]

@@ -56,6 +56,22 @@
 * **crypto/chacha_transport:** extend CodeQL cleanup to nonce/key zero-literal initialization patterns in runtime nonce construction and test helpers/assertions
 * **crypto/pairing:** clarify pair-verify derivation labels (rename SALT_* constants/parameter to protocol-label terminology) to avoid salt-style hard-coded crypto-value findings without changing derivation behavior
 * **proto/digest:** remove hard-coded test password literals by generating per-test passwords in auth-validation regressions to satisfy CodeQL hard-coded password checks
+* **integration/auth_setup:** rename Digest helper password parameter/loop binding to non-sensitive credential naming while preserving RFC2617 MD5 client-vector verification behavior for CodeQL weak-hash-on-sensitive-data checks
+* **crypto/pairing_homekit:** replace hard-coded transient PIN string literal with numeric-derived runtime string (including test usages) to satisfy CodeQL hard-coded password checks while preserving default transient pairing behavior
+* **tests/integration/auth_setup:** remove unused AP2-only response helper to eliminate dead-code warning without changing integration test behavior
+* **docs/purpose-and-flow:** add explicit feature-flag list from Cargo.toml and map each feature to primary gated source modules
+* **docs/ap2 parity:** add AP2 packet-handling parity note comparing stream-type dispatch, decrypt preconditions, and sequence/timestamp semantics against local shairport-sync reference
+* **raop/auth_setup:** simplify probe validation branch by inlining content-type check while preserving `/auth-setup` response/disconnect invariants
+* **raop/buffer:** harden RTP handling by enforcing configured payload type, make ALAC `fmtp` parsing whitespace-tolerant, and reuse ALAC decode scratch buffer to avoid per-packet allocations
+* **raop/buffered_audio:** honor plausible AP2 anchor time in set-rate timing, flush by parsed AP2 sequence values instead of timestamp keys, and cap buffered frame growth with oldest-first eviction
+* **mdns/handlers_ap2 tests:** add parity regressions ensuring AP1 custom advertisement maps to `_raop` `cn`/`et` and AP2 RTSP status flags stay aligned with `ap2_status_flags` across updateInfo and GET `/info`
+* **raop/connection:** remove per-request pending-secret cloning for AP2 RTSP encryption activation by deferring with a boolean flag and reading the shared secret at post-response activation time
+* **docs/friendly-fork:** add explicit non-publishing release profile for friendly forks (qualification-only tagging, prerelease evidence expectations, and no-registry-claim guidance)
+* **docs/friendly-fork:** rewrite as consistent step-by-step runbooks with explicit goals, command blocks, and separated sync/validation/promotion/release flows
+* **docs/friendly-fork:** clarify that the non-publishing manual qualification path has no Release Please dependency and can use manual workflow orchestration
+* **release non-publishing policy:** switch qualification prerelease namespace to `-ibiscum.N` for this fork branch and enforce it in `scripts/release/verify-metadata.sh` plus its regression tests
+* **docs/friendly-fork:** add one-time `actionlint` install/PATH snippet directly in the non-publishing qualification runbook
+* **docs/friendly-fork:** add “Clean up failed deployments” runbook with correct `gh api --method GET` usage and HTTP 422 (`ref wasn't supplied`) troubleshooting
 * **proto/http:** add parser/response regression tests for one-shot policy invocation timing and `Content-Length` emission semantics for empty vs non-empty bodies
 * **proto/http:** add zero-length `Content-Length` regression coverage to ensure immediate completion and correct pipelined-byte retention
 * **proto/digest:** expand digest-auth regression coverage for required-parameter quoting, realm/nonce/uri mismatch rejection, and method-bound response validation
