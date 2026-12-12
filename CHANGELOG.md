@@ -10,6 +10,7 @@
 * **net/mdns:** reduce CodeQL hard-coded-password false positives by renaming password booleans to `has_password` in service-info constructors and using non-literal helpers in mDNS tests
 * **tests/crypto:** extend hard-coded-value cleanup across digest/auth-setup/pairing/ChaCha/HomeKit test paths by replacing direct password/key/seed/signature literals with generated or helper-derived fixtures while preserving protocol vector assertions
 * **crypto/fuzz/tests:** resolve remaining open CodeQL hard-coded-cryptographic-value findings by removing direct key/IV/password/salt literals in pairing, HomeKit, unit/fuzz tests, and HKDF label call sites while preserving protocol behavior
+* **docs/friendly-fork:** add cross-repo PR permission workaround (push upstream snapshot to a fork-owned sync branch, then open PR `sync-upstream-main -> develop`)
 
 ## 0.10.1-ibiscum.1 (2026-12-12)
 

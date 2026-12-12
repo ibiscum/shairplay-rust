@@ -99,6 +99,22 @@ git merge --ff-only origin/develop
 git merge upstream/main
 ```
 
+### If GitHub blocks cross-repo PR creation from upstream
+
+GitHub can block PR updates/creation when the head branch lives in the upstream
+repository (you do not have write permission there), even if you own this fork.
+Use a fork-owned sync branch instead:
+
+```bash
+git fetch upstream main
+git checkout -b sync-upstream-main upstream/main
+git push origin sync-upstream-main
+```
+
+Then open the PR inside this fork (for example
+`sync-upstream-main -> develop`) so all head-branch permissions stay in
+`ibiscum/shairplay-rust`.
+
 3) If conflicts occur (fork-first default):
 
 ```bash
