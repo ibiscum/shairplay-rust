@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.10.1-ibiscum.1] (2026-12-12)
 
 ### Bug Fixes
 
