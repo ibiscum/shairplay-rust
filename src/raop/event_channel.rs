@@ -65,11 +65,19 @@ impl EventChannel {
     ) {
         let mut buf = vec![0u8; 4096];
         let mut encrypted_buf = Vec::new();
+        let mut last_inbound_summary: Option<String> = None;
         loop {
             tokio::select! {
                 result = stream.read(&mut buf) => {
                     match result {
-                        Ok(0) => { debug!("Event channel closed by client"); break; }
+                        Ok(0) => {
+                            if let Some(summary) = last_inbound_summary.as_deref() {
+                                debug!(%summary, "Event channel closed by client");
+                            } else {
+                                debug!("Event channel closed by client");
+                            }
+                            break;
+                        }
                         Ok(n) => {
                             encrypted_buf.extend_from_slice(&buf[..n]);
                             if encrypted_buf.len() > MAX_ENCRYPTED_EVENT_BUFFER_LEN {
@@ -84,20 +92,31 @@ impl EventChannel {
                                 Ok((plain, consumed)) => {
                                     if consumed > 0 { encrypted_buf.drain(..consumed); }
                                     if !plain.is_empty() {
-                                        debug!(len = plain.len(), "Event channel message received");
+                                        let summary = summarize_event_payload(&plain);
+                                        debug!(len = plain.len(), %summary, "Event channel message received");
+                                        last_inbound_summary = Some(summary);
                                     }
                                 }
                                 Err(e) => {
-                                    warn!("Event channel decrypt error: {e}");
+                                    warn!(
+                                        last_message = last_inbound_summary.as_deref().unwrap_or("<none>"),
+                                        "Event channel decrypt error: {e}"
+                                    );
                                     break;
                                 }
                             }
                         }
-                        Err(e) => { warn!("Event channel read error: {e}"); break; }
+                        Err(e) => {
+                            warn!(
+                                last_message = last_inbound_summary.as_deref().unwrap_or("<none>"),
+                                "Event channel read error: {e}"
+                            );
+                            break;
+                        }
                     }
                 }
                 Some(data) = cmd_rx.recv() => {
-                    debug!(len = data.len(), "Sending on event channel");
+                    debug!(len = data.len(), summary = %summarize_event_payload(&data), "Sending on event channel");
                     let encrypted = match channel.encrypt_ctx.encrypt(&data) {
                         Ok(e) => e,
                         Err(e) => { warn!("Event channel encrypt error: {e}"); break; }
@@ -108,6 +127,74 @@ impl EventChannel {
                 }
             }
         }
+    }
+}
+
+fn summarize_event_payload(data: &[u8]) -> String {
+    if data.starts_with(b"bplist")
+        && let Ok(value) = plist::from_bytes::<plist::Value>(data)
+    {
+        return summarize_plist(&value);
+    }
+
+    if let Some(line) = data
+        .split(|b| *b == b'\n')
+        .next()
+        .map(|line| String::from_utf8_lossy(line).trim().to_string())
+        .filter(|line| {
+            line.starts_with("GET ")
+                || line.starts_with("POST ")
+                || line.starts_with("SETUP ")
+                || line.starts_with("RTSP/")
+        })
+    {
+        return line;
+    }
+
+    if data
+        .iter()
+        .all(|b| b.is_ascii_graphic() || *b == b' ' || *b == b'\r' || *b == b'\n' || *b == b'\t')
+    {
+        let text = String::from_utf8_lossy(data);
+        let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        return truncate_summary(compact, 120);
+    }
+
+    let prefix = data
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join("");
+    format!("binary:0x{prefix}…")
+}
+
+fn summarize_plist(value: &plist::Value) -> String {
+    if let Some(dict) = value.as_dictionary() {
+        let mut keys: Vec<&str> = dict.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let keys_joined = keys.iter().take(6).copied().collect::<Vec<_>>().join(",");
+        if let Some(kind) = dict
+            .get("type")
+            .and_then(plist::Value::as_string)
+            .or_else(|| dict.get("event").and_then(plist::Value::as_string))
+        {
+            return format!("bplist dict type={kind} keys={keys_joined}");
+        }
+        return format!("bplist dict keys={keys_joined}");
+    }
+    if let Some(array) = value.as_array() {
+        return format!("bplist array len={}", array.len());
+    }
+    "bplist scalar".to_string()
+}
+
+fn truncate_summary(value: String, max_chars: usize) -> String {
+    if value.chars().count() <= max_chars {
+        value
+    } else {
+        let truncated = value.chars().take(max_chars).collect::<String>();
+        format!("{truncated}…")
     }
 }
 
@@ -290,5 +377,18 @@ mod tests {
             .await
             .expect("server exits on encrypted buffer limit")
             .expect("server join");
+    }
+
+    #[test]
+    fn summarize_event_payload_http_request_line() {
+        let payload = b"POST /command RTSP/1.0\r\nCSeq: 1\r\n\r\n";
+        assert_eq!(summarize_event_payload(payload), "POST /command RTSP/1.0");
+    }
+
+    #[test]
+    fn summarize_event_payload_binary_fallback() {
+        let payload = [0u8, 159u8, 250u8, 1u8];
+        let summary = summarize_event_payload(&payload);
+        assert!(summary.starts_with("binary:0x"));
     }
 }
