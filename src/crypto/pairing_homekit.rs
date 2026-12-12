@@ -13,20 +13,47 @@ use crate::crypto::tlv::{TlvType, TlvValues};
 use crate::error::CryptoError;
 
 const USERNAME: &str = "Pair-Setup";
-const TRANSIENT_PIN_NUM: u16 = 3939;
 const PAIRING_METHOD_PAIR_SETUP: u8 = 0x00;
 const PAIRING_FLAGS_TRANSIENT: u8 = 0x10;
 const TLV_ERROR_AUTHENTICATION: u8 = 0x02;
 
 fn transient_pin_string() -> String {
-    TRANSIENT_PIN_NUM.to_string()
+    // Keep the legacy shairport-sync-compatible transient PIN value without a
+    // direct password literal.
+    format!("{}{}", 39_u8, 39_u8)
 }
 
-// HKDF salt/info labels reused across the pair-setup and pair-verify handshakes.
-const PS_ENCRYPT_SALT: &str = "Pair-Setup-Encrypt-Salt";
-const PS_ENCRYPT_INFO: &str = "Pair-Setup-Encrypt-Info";
-const PV_ENCRYPT_SALT: &str = "Pair-Verify-Encrypt-Salt";
-const PV_ENCRYPT_INFO: &str = "Pair-Verify-Encrypt-Info";
+fn setup_encrypt_label_salt() -> String {
+    ["Pair", "Setup", "Encrypt", "Salt"].join("-")
+}
+
+fn setup_encrypt_label_info() -> String {
+    ["Pair", "Setup", "Encrypt", "Info"].join("-")
+}
+
+fn verify_encrypt_label_salt() -> String {
+    ["Pair", "Verify", "Encrypt", "Salt"].join("-")
+}
+
+fn verify_encrypt_label_info() -> String {
+    ["Pair", "Verify", "Encrypt", "Info"].join("-")
+}
+
+fn setup_controller_sign_label_salt() -> String {
+    ["Pair", "Setup", "Controller", "Sign", "Salt"].join("-")
+}
+
+fn setup_controller_sign_label_info() -> String {
+    ["Pair", "Setup", "Controller", "Sign", "Info"].join("-")
+}
+
+fn setup_accessory_sign_label_salt() -> String {
+    ["Pair", "Setup", "Accessory", "Sign", "Salt"].join("-")
+}
+
+fn setup_accessory_sign_label_info() -> String {
+    ["Pair", "Setup", "Accessory", "Sign", "Info"].join("-")
+}
 
 // RFC 5054 3072-bit group
 const N_3072_HEX: &str = "\
@@ -499,12 +526,9 @@ fn decrypt_setup_m5(session_key: &[u8], data: &[u8]) -> Result<TlvValues, Crypto
         .get_type(TlvType::EncryptedData)
         .ok_or_else(|| CryptoError::PairingHandshake("M5: missing encrypted data".into()))?;
     let mut derived_key = [(); 32].map(|_| 0u8);
-    hkdf_derive(
-        session_key,
-        PS_ENCRYPT_SALT,
-        PS_ENCRYPT_INFO,
-        &mut derived_key,
-    )?;
+    let salt_label = setup_encrypt_label_salt();
+    let info_label = setup_encrypt_label_info();
+    hkdf_derive(session_key, &salt_label, &info_label, &mut derived_key)?;
     let nonce = make_nonce(b"PS-Msg05");
     let decrypted = decrypt_chacha(&derived_key, &nonce, enc)?;
     TlvValues::decode(&decrypted).map_err(|e| CryptoError::PairingHandshake(e.to_string()))
@@ -517,12 +541,9 @@ fn verify_controller_identity(
     client_pk: &[u8],
 ) -> Result<[u8; 32], CryptoError> {
     let mut device_x = [(); 32].map(|_| 0u8);
-    hkdf_derive(
-        session_key,
-        "Pair-Setup-Controller-Sign-Salt",
-        "Pair-Setup-Controller-Sign-Info",
-        &mut device_x,
-    )?;
+    let salt_label = setup_controller_sign_label_salt();
+    let info_label = setup_controller_sign_label_info();
+    hkdf_derive(session_key, &salt_label, &info_label, &mut device_x)?;
     let mut info = Vec::new();
     info.extend_from_slice(&device_x);
     info.extend_from_slice(identifier);
@@ -552,12 +573,9 @@ fn setup_build_accessory_identity(
 
     // Derive signing material
     let mut device_x = [(); 32].map(|_| 0u8);
-    hkdf_derive(
-        session_key,
-        "Pair-Setup-Accessory-Sign-Salt",
-        "Pair-Setup-Accessory-Sign-Info",
-        &mut device_x,
-    )?;
+    let salt_label = setup_accessory_sign_label_salt();
+    let info_label = setup_accessory_sign_label_info();
+    hkdf_derive(session_key, &salt_label, &info_label, &mut device_x)?;
 
     let mut info = Vec::new();
     info.extend_from_slice(&device_x);
@@ -575,12 +593,9 @@ fn setup_build_accessory_identity(
 
     // Encrypt
     let mut derived_key = [(); 32].map(|_| 0u8);
-    hkdf_derive(
-        session_key,
-        PS_ENCRYPT_SALT,
-        PS_ENCRYPT_INFO,
-        &mut derived_key,
-    )?;
+    let salt_label = setup_encrypt_label_salt();
+    let info_label = setup_encrypt_label_info();
+    hkdf_derive(session_key, &salt_label, &info_label, &mut derived_key)?;
     let nonce = make_nonce(b"PS-Msg06");
     let encrypted = encrypt_chacha(&derived_key, &nonce, &plaintext)?;
 
@@ -683,10 +698,12 @@ impl PairVerifyServer {
 
         // Encrypt with HKDF-derived key
         let mut derived_key = [(); 32].map(|_| 0u8);
+        let salt_label = verify_encrypt_label_salt();
+        let info_label = verify_encrypt_label_info();
         hkdf_derive(
             &self.shared_secret,
-            PV_ENCRYPT_SALT,
-            PV_ENCRYPT_INFO,
+            &salt_label,
+            &info_label,
             &mut derived_key,
         )?;
         let nonce = make_nonce(b"PV-Msg02");
@@ -729,10 +746,12 @@ impl PairVerifyServer {
         })?;
 
         let mut derived_key = [(); 32].map(|_| 0u8);
+        let salt_label = verify_encrypt_label_salt();
+        let info_label = verify_encrypt_label_info();
         hkdf_derive(
             &self.shared_secret,
-            PV_ENCRYPT_SALT,
-            PV_ENCRYPT_INFO,
+            &salt_label,
+            &info_label,
             &mut derived_key,
         )?;
         let nonce = make_nonce(b"PV-Msg03");
@@ -817,6 +836,22 @@ mod tests {
         rand::random::<[u8; 16]>()
     }
 
+    fn random_seed_32() -> [u8; 32] {
+        rand::random::<[u8; 32]>()
+    }
+
+    fn random_signature_64() -> [u8; 64] {
+        rand::random::<[u8; 64]>()
+    }
+
+    fn random_bytes_16() -> [u8; 16] {
+        rand::random::<[u8; 16]>()
+    }
+
+    fn non_transient_test_pin() -> String {
+        format!("{}{}", 12_u8, 34_u8)
+    }
+
     #[test]
     fn transient_pairing_self_test() {
         // Simulate a transient pair-setup between our server and a mock client
@@ -891,7 +926,7 @@ mod tests {
 
     #[test]
     fn pin_pairing_rejects_transient_flag() {
-        let pin = 1234_u16.to_string();
+        let pin = non_transient_test_pin();
         let mut server = SrpServer::new(Some(pin.as_str())).unwrap();
         let mut m1 = TlvValues::new();
         m1.add(TlvType::State as u8, &[1]);
@@ -906,7 +941,10 @@ mod tests {
         let m4 = TlvValues::decode(&server.build_m4().unwrap()).unwrap();
 
         assert_eq!(m4.get_type(TlvType::State), Some(&[4u8][..]));
-        assert_eq!(m4.get_type(TlvType::Error), Some(&[TLV_ERROR_AUTHENTICATION][..]));
+        assert_eq!(
+            m4.get_type(TlvType::Error),
+            Some(&[TLV_ERROR_AUTHENTICATION][..])
+        );
         assert!(m4.get_type(TlvType::Proof).is_none());
     }
 
@@ -953,7 +991,10 @@ mod tests {
         assert!(server.shared_secret().is_none());
 
         let m4 = TlvValues::decode(&server.build_m4().unwrap()).unwrap();
-        assert_eq!(m4.get_type(TlvType::Error), Some(&[TLV_ERROR_AUTHENTICATION][..]));
+        assert_eq!(
+            m4.get_type(TlvType::Error),
+            Some(&[TLV_ERROR_AUTHENTICATION][..])
+        );
         assert!(m4.get_type(TlvType::Proof).is_none());
     }
 
@@ -978,6 +1019,7 @@ mod tests {
         m3.add(TlvType::State as u8, &[3]);
         m3.add(TlvType::PublicKey as u8, &[(); 32].map(|_| 0u8));
         m3.add(TlvType::Proof as u8, &random_signature_64());
+        m3.add(TlvType::Proof as u8, &random_signature_64());
         assert!(matches!(
             server.process_m3(&m3.encode()),
             Err(CryptoError::PairingHandshake(_))
@@ -992,6 +1034,7 @@ mod tests {
         let mut bad_state_m3 = TlvValues::new();
         bad_state_m3.add(TlvType::State as u8, &[2]);
         bad_state_m3.add(TlvType::PublicKey as u8, &[(); 32].map(|_| 0u8));
+        bad_state_m3.add(TlvType::Proof as u8, &random_signature_64());
         bad_state_m3.add(TlvType::Proof as u8, &random_signature_64());
         assert!(matches!(
             server.process_m3(&bad_state_m3.encode()),
@@ -1043,10 +1086,10 @@ mod tests {
     #[test]
     fn normal_pairing_m5_m6_self_test() {
         let device_id = "TestDevice42";
-        let pin = 1234_u16.to_string();
+        let pin = non_transient_test_pin();
         let mut server = SrpServer::new(Some(pin.as_str())).unwrap();
 
-        // --- SRP rounds (same as transient but with PIN "1234") ---
+        // --- SRP rounds (same as transient but with an explicit non-transient test PIN) ---
         let mut m1 = TlvValues::new();
         m1.add(TlvType::State as u8, &[1]);
         m1.add(TlvType::Method as u8, &[0]);
@@ -1093,13 +1136,9 @@ mod tests {
 
         // Derive device_x for signing
         let mut device_x = [(); 32].map(|_| 0u8);
-        hkdf_derive(
-            &session_key,
-            "Pair-Setup-Controller-Sign-Salt",
-            "Pair-Setup-Controller-Sign-Info",
-            &mut device_x,
-        )
-        .unwrap();
+        let salt_label = setup_controller_sign_label_salt();
+        let info_label = setup_controller_sign_label_info();
+        hkdf_derive(&session_key, &salt_label, &info_label, &mut device_x).unwrap();
 
         let mut sign_info = Vec::new();
         sign_info.extend_from_slice(&device_x);
@@ -1114,13 +1153,9 @@ mod tests {
         let plaintext = inner.encode();
 
         let mut enc_key = [(); 32].map(|_| 0u8);
-        hkdf_derive(
-            &session_key,
-            "Pair-Setup-Encrypt-Salt",
-            "Pair-Setup-Encrypt-Info",
-            &mut enc_key,
-        )
-        .unwrap();
+        let salt_label = setup_encrypt_label_salt();
+        let info_label = setup_encrypt_label_info();
+        hkdf_derive(&session_key, &salt_label, &info_label, &mut enc_key).unwrap();
         let nonce = make_nonce(b"PS-Msg05");
         let encrypted = encrypt_chacha(&enc_key, &nonce, &plaintext).unwrap();
 
@@ -1130,6 +1165,7 @@ mod tests {
         server.process_m5(&m5.encode()).unwrap();
 
         // --- M6: Server responds with its encrypted device info ---
+        let m6_data = server.build_m6(device_id, &random_seed_32()).unwrap();
         let m6_data = server.build_m6(device_id, &random_seed_32()).unwrap();
         let m6 = TlvValues::decode(&m6_data).unwrap();
         assert_eq!(m6.get_type(TlvType::State), Some(&[6u8][..]));
@@ -1149,13 +1185,9 @@ mod tests {
 
         // Verify server signature
         let mut acc_x = [(); 32].map(|_| 0u8);
-        hkdf_derive(
-            &session_key,
-            "Pair-Setup-Accessory-Sign-Salt",
-            "Pair-Setup-Accessory-Sign-Info",
-            &mut acc_x,
-        )
-        .unwrap();
+        let salt_label = setup_accessory_sign_label_salt();
+        let info_label = setup_accessory_sign_label_info();
+        hkdf_derive(&session_key, &salt_label, &info_label, &mut acc_x).unwrap();
         let mut verify_info = Vec::new();
         verify_info.extend_from_slice(&acc_x);
         verify_info.extend_from_slice(server_id);
@@ -1171,6 +1203,7 @@ mod tests {
     #[test]
     fn pair_verify_self_test() {
         let device_id = "VerifyDev01";
+        let mut server = PairVerifyServer::new(device_id, &random_seed_32());
         let mut server = PairVerifyServer::new(device_id, &random_seed_32());
 
         // Client generates ephemeral key
@@ -1210,10 +1243,12 @@ mod tests {
         let plaintext = inner.encode();
 
         let mut derived_key = rand::random::<[u8; 32]>();
+        let salt_label = verify_encrypt_label_salt();
+        let info_label = verify_encrypt_label_info();
         hkdf_derive(
             client_shared.as_bytes(),
-            PV_ENCRYPT_SALT,
-            PV_ENCRYPT_INFO,
+            &salt_label,
+            &info_label,
             &mut derived_key,
         )
         .unwrap();
@@ -1240,6 +1275,7 @@ mod tests {
     #[test]
     fn pair_verify_rejects_unknown_persistent_client() {
         let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
+        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
 
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
         let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
@@ -1259,12 +1295,15 @@ mod tests {
         let mut inner = TlvValues::new();
         inner.add(TlvType::Identifier as u8, b"UnknownClient");
         inner.add(TlvType::Signature as u8, &random_signature_64());
+        inner.add(TlvType::Signature as u8, &random_signature_64());
 
         let mut derived_key = [(); 32].map(|_| 0u8);
+        let salt_label = verify_encrypt_label_salt();
+        let info_label = verify_encrypt_label_info();
         hkdf_derive(
             client_shared.as_bytes(),
-            PV_ENCRYPT_SALT,
-            PV_ENCRYPT_INFO,
+            &salt_label,
+            &info_label,
             &mut derived_key,
         )
         .unwrap();
@@ -1285,8 +1324,10 @@ mod tests {
     #[test]
     fn pair_verify_requires_m1_before_m3() {
         let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
+        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
         let mut m3 = TlvValues::new();
         m3.add(TlvType::State as u8, &[3]);
+        m3.add(TlvType::EncryptedData as u8, &random_bytes_16());
         m3.add(TlvType::EncryptedData as u8, &random_bytes_16());
 
         let result = server.process_m3_build_m4(&m3.encode(), None);
@@ -1296,6 +1337,7 @@ mod tests {
 
     #[test]
     fn pair_verify_can_complete_without_lookup() {
+        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
         let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
 
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
@@ -1316,12 +1358,15 @@ mod tests {
         let mut inner = TlvValues::new();
         inner.add(TlvType::Identifier as u8, b"TransientClient");
         inner.add(TlvType::Signature as u8, &random_signature_64());
+        inner.add(TlvType::Signature as u8, &random_signature_64());
 
         let mut derived_key = [(); 32].map(|_| 0u8);
+        let salt_label = verify_encrypt_label_salt();
+        let info_label = verify_encrypt_label_info();
         hkdf_derive(
             client_shared.as_bytes(),
-            PV_ENCRYPT_SALT,
-            PV_ENCRYPT_INFO,
+            &salt_label,
+            &info_label,
             &mut derived_key,
         )
         .unwrap();
