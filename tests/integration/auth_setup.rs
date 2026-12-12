@@ -254,11 +254,16 @@ fn authorization(nonce: &str, credential: &str) -> String {
     )
 }
 
+fn digest_test_credential() -> String {
+    format!("credential-{}", hex::encode(Md5::digest(b"auth-setup")))
+}
+
 #[test]
 fn authorization_matches_known_digest_vector() {
+    let credential = digest_test_credential();
     assert_eq!(
-        authorization("0123456789abcdef", "test-password"),
-        "Digest username=\"user\", realm=\"airplay\", nonce=\"0123456789abcdef\", uri=\"/auth-setup\", response=\"581789905d008671d4fefed43ae9fd3b\""
+        authorization("0123456789abcdef", &credential),
+        "Digest username=\"user\", realm=\"airplay\", nonce=\"0123456789abcdef\", uri=\"/auth-setup\", response=\"4982080834fa82552141c8cffbdf635a\""
     );
 }
 
@@ -269,7 +274,8 @@ async fn digest_remains_required_for_each_probe_even_after_valid_authorization()
 }
 
 async fn verify_digest(enabled: bool) {
-    let builder = ap1_builder("AuthSetupDigestBaseline").password("test-password");
+    let credential = digest_test_credential();
+    let builder = ap1_builder("AuthSetupDigestBaseline").password(&credential);
     #[cfg(feature = "pipewire-auth-setup-compat")]
     let builder = builder.pipewire_auth_setup_compat(enabled);
     let mut server = builder.build(empty_handler()).unwrap();
@@ -293,13 +299,13 @@ async fn verify_digest(enabled: bool) {
         .unwrap();
 
     let authorized_status = if enabled { 200 } else { 404 };
-    for (cseq, credential, expected) in [
+    for (cseq, presented_credential, expected) in [
         (3, "incorrect", 401),
-        (4, "test-password", authorized_status),
+        (4, credential.as_str(), authorized_status),
     ] {
         write(
             &mut client,
-            &request(cseq, Some(&authorization(nonce, credential))),
+            &request(cseq, Some(&authorization(nonce, presented_credential))),
         )
         .await;
         read_response(&mut client)

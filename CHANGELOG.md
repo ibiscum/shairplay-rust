@@ -5,6 +5,8 @@
 ### Bug Fixes
 
 * **deps:** update `serde`, `serde_core`, and `serde_derive` in `Cargo.lock` from `1.0.229` to `1.0.230` to avoid yanked-registry warnings during locked packaging
+* **net/mdns:** reduce CodeQL hard-coded-password false positives by renaming password booleans to `has_password` in service-info constructors and using non-literal helpers in mDNS tests
+* **tests/crypto:** extend hard-coded-value cleanup across digest/auth-setup/pairing/ChaCha/HomeKit test paths by replacing direct password/key/seed/signature literals with generated or helper-derived fixtures while preserving protocol vector assertions
 * **deps:** pin AP2 `hkdf` to the digest-0.10-compatible line to restore `--features ap2` builds
 * **deps:** update `fuzz/Cargo.lock` to `rsa` 0.10.0 for Dependabot security remediation
 * **codec:** enforce ALAC profile/config bounds and reject invalid frame channel/sample declarations

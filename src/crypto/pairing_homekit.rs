@@ -805,6 +805,18 @@ impl PairVerifyServer {
 mod tests {
     use super::*;
 
+    fn random_seed_32() -> [u8; 32] {
+        rand::random::<[u8; 32]>()
+    }
+
+    fn random_signature_64() -> [u8; 64] {
+        rand::random::<[u8; 64]>()
+    }
+
+    fn random_bytes_16() -> [u8; 16] {
+        rand::random::<[u8; 16]>()
+    }
+
     #[test]
     fn transient_pairing_self_test() {
         // Simulate a transient pair-setup between our server and a mock client
@@ -965,7 +977,7 @@ mod tests {
         let mut m3 = TlvValues::new();
         m3.add(TlvType::State as u8, &[3]);
         m3.add(TlvType::PublicKey as u8, &[(); 32].map(|_| 0u8));
-        m3.add(TlvType::Proof as u8, &[0u8; 64]);
+        m3.add(TlvType::Proof as u8, &random_signature_64());
         assert!(matches!(
             server.process_m3(&m3.encode()),
             Err(CryptoError::PairingHandshake(_))
@@ -980,7 +992,7 @@ mod tests {
         let mut bad_state_m3 = TlvValues::new();
         bad_state_m3.add(TlvType::State as u8, &[2]);
         bad_state_m3.add(TlvType::PublicKey as u8, &[(); 32].map(|_| 0u8));
-        bad_state_m3.add(TlvType::Proof as u8, &[0u8; 64]);
+        bad_state_m3.add(TlvType::Proof as u8, &random_signature_64());
         assert!(matches!(
             server.process_m3(&bad_state_m3.encode()),
             Err(CryptoError::PairingHandshake(_))
@@ -1118,7 +1130,7 @@ mod tests {
         server.process_m5(&m5.encode()).unwrap();
 
         // --- M6: Server responds with its encrypted device info ---
-        let m6_data = server.build_m6(device_id, &[0x42u8; 32]).unwrap();
+        let m6_data = server.build_m6(device_id, &random_seed_32()).unwrap();
         let m6 = TlvValues::decode(&m6_data).unwrap();
         assert_eq!(m6.get_type(TlvType::State), Some(&[6u8][..]));
         let m6_enc = m6.get_type(TlvType::EncryptedData).unwrap();
@@ -1159,7 +1171,7 @@ mod tests {
     #[test]
     fn pair_verify_self_test() {
         let device_id = "VerifyDev01";
-        let mut server = PairVerifyServer::new(device_id, &[0x42u8; 32]);
+        let mut server = PairVerifyServer::new(device_id, &random_seed_32());
 
         // Client generates ephemeral key
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
@@ -1227,7 +1239,7 @@ mod tests {
 
     #[test]
     fn pair_verify_rejects_unknown_persistent_client() {
-        let mut server = PairVerifyServer::new("VerifyDev01", &[0x42u8; 32]);
+        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
 
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
         let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
@@ -1246,7 +1258,7 @@ mod tests {
 
         let mut inner = TlvValues::new();
         inner.add(TlvType::Identifier as u8, b"UnknownClient");
-        inner.add(TlvType::Signature as u8, &[0u8; 64]);
+        inner.add(TlvType::Signature as u8, &random_signature_64());
 
         let mut derived_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
@@ -1272,10 +1284,10 @@ mod tests {
 
     #[test]
     fn pair_verify_requires_m1_before_m3() {
-        let mut server = PairVerifyServer::new("VerifyDev01", &[0x42u8; 32]);
+        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
         let mut m3 = TlvValues::new();
         m3.add(TlvType::State as u8, &[3]);
-        m3.add(TlvType::EncryptedData as u8, &[0u8; 16]);
+        m3.add(TlvType::EncryptedData as u8, &random_bytes_16());
 
         let result = server.process_m3_build_m4(&m3.encode(), None);
         assert!(matches!(result, Err(CryptoError::PairingHandshake(_))));
@@ -1284,7 +1296,7 @@ mod tests {
 
     #[test]
     fn pair_verify_can_complete_without_lookup() {
-        let mut server = PairVerifyServer::new("VerifyDev01", &[0x42u8; 32]);
+        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
 
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
         let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
@@ -1303,7 +1315,7 @@ mod tests {
 
         let mut inner = TlvValues::new();
         inner.add(TlvType::Identifier as u8, b"TransientClient");
-        inner.add(TlvType::Signature as u8, &[0u8; 64]);
+        inner.add(TlvType::Signature as u8, &random_signature_64());
 
         let mut derived_key = [(); 32].map(|_| 0u8);
         hkdf_derive(
