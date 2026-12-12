@@ -4,6 +4,7 @@
 
 ### Bug Fixes
 
+* **deps:** update `serde`, `serde_core`, and `serde_derive` in `Cargo.lock` from `1.0.229` to `1.0.230` to avoid yanked-registry warnings during locked packaging
 * **deps:** pin AP2 `hkdf` to the digest-0.10-compatible line to restore `--features ap2` builds
 * **deps:** update `fuzz/Cargo.lock` to `rsa` 0.10.0 for Dependabot security remediation
 * **codec:** enforce ALAC profile/config bounds and reject invalid frame channel/sample declarations
