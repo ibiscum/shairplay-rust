@@ -524,6 +524,19 @@ fn summarize_setup_response(dict: &plist::Dictionary) -> String {
 }
 
 #[cfg(feature = "ap2")]
+fn timing_peer_identity(conn: &RaopConnection) -> String {
+    let local_ip = local_ip_from(conn);
+    match (local_ip, conn.remote_socket) {
+        (std::net::IpAddr::V6(local_v6), std::net::SocketAddr::V6(remote_v6))
+            if local_v6.is_unicast_link_local() && remote_v6.scope_id() != 0 =>
+        {
+            format!("{local_v6}%{}", remote_v6.scope_id())
+        }
+        _ => local_ip.to_string(),
+    }
+}
+
+#[cfg(feature = "ap2")]
 /// Stream SETUP (`streams` present): dispatch by stream type, then add the shared control port.
 fn setup_streams(conn: &mut RaopConnection, streams: &[plist::Value]) -> Option<plist::Dictionary> {
     // Stream SETUP — type 96 (realtime) or type 103 (buffered) or type 110 (video)
@@ -672,7 +685,7 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
 
     if timing == "PTP" {
         let mut tpi = plist::Dictionary::new();
-        let self_ip = local_ip_from(conn).to_string();
+        let self_ip = timing_peer_identity(conn);
         tracing::debug!(self_ip, "timingPeerInfo address");
         let addrs = vec![plist::Value::String(self_ip.clone())];
         tpi.insert("Addresses".into(), plist::Value::Array(addrs));
@@ -2119,6 +2132,43 @@ mod tests {
             .expect("Addresses array");
         assert_eq!(addrs.len(), 1);
         assert_eq!(addrs[0].as_string(), Some("127.0.0.1"));
+    }
+
+    #[tokio::test]
+    async fn setup_initial_ptp_uses_scope_for_link_local_ipv6_timing_peer_info() {
+        let mut conn = test_connection();
+        conn.local_addr = "fe80::1"
+            .parse::<std::net::Ipv6Addr>()
+            .expect("valid link-local ipv6")
+            .octets()
+            .to_vec();
+        conn.remote_socket = std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
+            "fe80::2".parse().expect("valid remote link-local ipv6"),
+            7000,
+            0,
+            2,
+        ));
+
+        let mut dict = plist::Dictionary::new();
+        dict.insert("timingProtocol".into(), plist::Value::String("PTP".into()));
+
+        let resp = setup_initial(&mut conn, &dict).expect("ptp setup should succeed");
+        let tpi = resp
+            .get("timingPeerInfo")
+            .and_then(|v| v.as_dictionary())
+            .expect("timingPeerInfo dictionary");
+        let id = tpi
+            .get("ID")
+            .and_then(|v| v.as_string())
+            .expect("timing peer ID");
+        assert_eq!(id, "fe80::1%2");
+
+        let addrs = tpi
+            .get("Addresses")
+            .and_then(|v| v.as_array())
+            .expect("Addresses array");
+        assert_eq!(addrs.len(), 1);
+        assert_eq!(addrs[0].as_string(), Some("fe80::1%2"));
     }
 
     #[tokio::test]
