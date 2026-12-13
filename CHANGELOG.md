@@ -3,6 +3,9 @@
 ## Unreleased
 
 
+## 0.10.1-ibiscum.2 (2026-12-13)
+
+
 ### Bug Fixes
 
 * **proto/digest:** remove the remaining hard-coded nonce literal in `rejects_scheme_prefix_confusion` by generating the nonce at runtime while preserving DigestX prefix-rejection coverage

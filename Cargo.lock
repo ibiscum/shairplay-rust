@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "shairplay"
-version = "0.10.1-ibiscum.1"
+version = "0.10.1-ibiscum.2"
 dependencies = [
  "aes",
  "astro-dnssd",

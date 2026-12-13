@@ -1194,7 +1194,6 @@ mod tests {
 
         // --- M6: Server responds with its encrypted device info ---
         let m6_data = server.build_m6(device_id, &random_seed_32()).unwrap();
-        let m6_data = server.build_m6(device_id, &random_seed_32()).unwrap();
         let m6 = TlvValues::decode(&m6_data).unwrap();
         assert_eq!(m6.get_type(TlvType::State), Some(&[6u8][..]));
         let m6_enc = m6.get_type(TlvType::EncryptedData).unwrap();
@@ -1231,7 +1230,6 @@ mod tests {
     #[test]
     fn pair_verify_self_test() {
         let device_id = "VerifyDev01";
-        let mut server = PairVerifyServer::new(device_id, &random_seed_32());
         let mut server = PairVerifyServer::new(device_id, &random_seed_32());
 
         // Client generates ephemeral key
@@ -1303,7 +1301,6 @@ mod tests {
     #[test]
     fn pair_verify_rejects_unknown_persistent_client() {
         let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
-        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
 
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
         let client_secret = x25519_dalek::StaticSecret::from(client_eph_sk_bytes);
@@ -1352,7 +1349,6 @@ mod tests {
     #[test]
     fn pair_verify_requires_m1_before_m3() {
         let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
-        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
         let mut m3 = TlvValues::new();
         m3.add(TlvType::State as u8, &[3]);
         m3.add(TlvType::EncryptedData as u8, &random_bytes_16());
@@ -1365,7 +1361,6 @@ mod tests {
 
     #[test]
     fn pair_verify_can_complete_without_lookup() {
-        let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
         let mut server = PairVerifyServer::new("VerifyDev01", &random_seed_32());
 
         let client_eph_sk_bytes = rand::random::<[u8; 32]>();
