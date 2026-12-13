@@ -4,7 +4,7 @@
 #[path = "auth_setup/enabled.rs"]
 mod enabled;
 
-use super::{ap1_builder, empty_handler, raop_txt, start_server, test_builder};
+use super::{ap1_builder, empty_handler, raop_txt, start_server};
 use md5::{Digest, Md5};
 use serial_test::serial;
 use shairplay::proto::http::HttpRequest;
