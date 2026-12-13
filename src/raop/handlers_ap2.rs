@@ -429,12 +429,24 @@ pub(crate) fn handle_setup(
         .get("timingProtocol")
         .and_then(|v| v.as_string())
         .unwrap_or("");
+    let timing_peer_info_summary = dict
+        .get("timingPeerInfo")
+        .and_then(plist::Value::as_dictionary)
+        .map(summarize_timing_peer_info)
+        .unwrap_or_else(|| "none".to_string());
+    let timing_peer_list_len = dict
+        .get("timingPeerList")
+        .and_then(plist::Value::as_array)
+        .map(|v| v.len())
+        .unwrap_or(0);
     tracing::info!(
         ?keys,
         has_streams,
         is_mirror,
         has_ekey,
         timing,
+        timing_peer_info = %timing_peer_info_summary,
+        timing_peer_list_len,
         "SETUP plist"
     );
 
@@ -521,6 +533,36 @@ fn summarize_setup_response(dict: &plist::Dictionary) -> String {
     }
 
     summary
+}
+
+#[cfg(feature = "ap2")]
+fn summarize_timing_peer_info(tpi: &plist::Dictionary) -> String {
+    let id = tpi
+        .get("ID")
+        .and_then(plist::Value::as_string)
+        .unwrap_or("-");
+    let addresses = tpi
+        .get("Addresses")
+        .and_then(plist::Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(plist::Value::as_string)
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .unwrap_or_else(|| "-".to_string());
+    let clock_id = tpi
+        .get("ClockID")
+        .and_then(plist::Value::as_string)
+        .unwrap_or("-");
+    let supports_clock_port_matching_override = tpi
+        .get("SupportsClockPortMatchingOverride")
+        .and_then(plist::Value::as_boolean)
+        .unwrap_or(false);
+
+    format!(
+        "ID={id} Addresses={addresses} ClockID={clock_id} SupportsClockPortMatchingOverride={supports_clock_port_matching_override}"
+    )
 }
 
 #[cfg(feature = "ap2")]
