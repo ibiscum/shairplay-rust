@@ -16,6 +16,11 @@
 * **cla-checker:** set CLA owner exemption account to `ibiscum` for this fork (and align checker tests) instead of upstream maintainer account
 * **raop/ap2:** stop requiring RSA key env configuration in AP2 mode; load RSA key only for AP1 mode and make shared RSA state optional for AP2-only startup
 * **crypto/pairing_homekit:** replace non-transient test PIN helper’s password-like literal construction with a runtime-generated 4-digit PIN to satisfy CodeQL hard-coded password checks
+* **net/ptp:** add detailed debug tracing for PTP bind attempts/success and richer per-packet interpretation logs (role, sequence id, and message-lane meaning) on ports 319/320
+* **net/ptp:** make playout-time offset handling signed-safe (`i64`) with clamped local-time conversion and signed RTP-delta interpretation for near-wrap out-of-order packets
+* **tests/integration/auth_setup:** restore visibility of `test_builder` in the feature-gated compatibility module so `--all-features` integration compilation succeeds
+* **tests/hls:** restore `RaopShared` fixture compatibility by initializing `audio_buffer_size`, fixing all-features test compilation
+* **net/ptp tests:** add more anchor timing variations for 48kHz and 96kHz sample rates (half-second, one-second, and quarter-second-with-offset cases)
 
 ## 0.10.1-ibiscum.1 (2026-12-12)
 

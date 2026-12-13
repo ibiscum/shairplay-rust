@@ -142,6 +142,42 @@ pub fn parse_announce(buf: &[u8]) -> Option<u64> {
     Some(clock_id)
 }
 
+fn ptp_port_role(port: u16) -> &'static str {
+    match port {
+        319 => "event",
+        320 => "general",
+        _ => "unknown",
+    }
+}
+
+fn ptp_message_name(raw_type: u8) -> &'static str {
+    match raw_type {
+        0 => "Sync",
+        1 => "Delay_Req",
+        8 => "Follow_Up",
+        9 => "Delay_Resp",
+        11 => "Announce",
+        12 => "Signaling",
+        13 => "Management",
+        _ => "?",
+    }
+}
+
+fn ptp_port_interpretation(port: u16, raw_type: u8) -> &'static str {
+    match (port, raw_type) {
+        (319, 0 | 1) => "event-lane timing message",
+        (319, 8 | 9 | 11 | 12 | 13) => "general-lane message on event port (sender-specific)",
+        (320, 8 | 9 | 11 | 12 | 13) => "general-lane control/timing message",
+        (320, 0 | 1) => "event-lane message on general port (sender-specific)",
+        _ => "unrecognized/other PTP message",
+    }
+}
+
+fn ptp_sequence_id(buf: &[u8]) -> Option<u16> {
+    let bytes: [u8; 2] = buf.get(30..32)?.try_into().ok()?;
+    Some(u16::from_be_bytes(bytes))
+}
+
 /// Socket creation can report an unsupported family through an OS-specific error.
 fn ipv6_unavailable(error: &std::io::Error) -> bool {
     #[cfg(unix)]
@@ -182,10 +218,21 @@ pub(crate) async fn spawn_ptp_sink() {
     let seen = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut bound = 0u8;
     for port in [319u16, 320u16] {
+        tracing::debug!(
+            port,
+            role = ptp_port_role(port),
+            bind_addr = %std::net::SocketAddr::new(std::net::IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED), port),
+            "PTP sink bind attempt (IPv6)"
+        );
         let bind = match tokio::net::UdpSocket::bind((std::net::Ipv6Addr::UNSPECIFIED, port)).await
         {
             Err(e) if ipv6_unavailable(&e) => {
-                tracing::debug!(port, error = %e, "IPv6 unavailable for PTP; binding IPv4");
+                tracing::debug!(
+                    port,
+                    role = ptp_port_role(port),
+                    error = %e,
+                    "IPv6 unavailable for PTP; falling back to IPv4 bind"
+                );
                 tokio::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, port)).await
             }
             r => r,
@@ -193,6 +240,13 @@ pub(crate) async fn spawn_ptp_sink() {
         match bind {
             Ok(sock) => {
                 bound += 1;
+                let local = sock.local_addr().ok();
+                tracing::debug!(
+                    port,
+                    role = ptp_port_role(port),
+                    local = ?local,
+                    "PTP sink bound"
+                );
                 let seen = seen.clone();
                 tokio::spawn(async move {
                     let mut buf = [0u8; 1024];
@@ -236,17 +290,20 @@ fn log_ptp_packet(
     }
     let raw_type = buf.first().map(|b| b & 0x0F).unwrap_or(0xFF);
     let domain = buf.get(4).copied().unwrap_or(0);
-    let name = match raw_type {
-        0 => "Sync",
-        1 => "Delay_Req",
-        8 => "Follow_Up",
-        9 => "Delay_Resp",
-        11 => "Announce",
-        12 => "Signaling",
-        13 => "Management",
-        _ => "?",
-    };
-    tracing::debug!(port, %from, len = buf.len(), msg = name, raw_type, domain, "PTP in");
+    let sequence_id = ptp_sequence_id(buf);
+    let name = ptp_message_name(raw_type);
+    tracing::debug!(
+        port,
+        role = ptp_port_role(port),
+        %from,
+        len = buf.len(),
+        msg = name,
+        raw_type,
+        domain,
+        sequence_id = ?sequence_id,
+        interpretation = ptp_port_interpretation(port, raw_type),
+        "PTP in"
+    );
     if let Some((clock_id, origin_ns, corr_ns)) = parse_follow_up(buf) {
         tracing::debug!(
             clock_id = format!("{clock_id:016x}"),
@@ -421,6 +478,25 @@ mod tests {
     }
 
     #[test]
+    fn port_helpers_and_sequence_id_parsing() {
+        assert_eq!(ptp_port_role(319), "event");
+        assert_eq!(ptp_port_role(320), "general");
+        assert_eq!(
+            ptp_port_interpretation(319, 0),
+            "event-lane timing message"
+        );
+        assert_eq!(
+            ptp_port_interpretation(320, 11),
+            "general-lane control/timing message"
+        );
+
+        let mut buf = [0u8; 64];
+        buf[30..32].copy_from_slice(&0x1234_u16.to_be_bytes());
+        assert_eq!(ptp_sequence_id(&buf), Some(0x1234));
+        assert_eq!(ptp_sequence_id(&buf[..31]), None);
+    }
+
+    #[test]
     fn smoother_first_sample_passthrough() {
         let mut s = OffsetSmoother::new();
         let result = s.update(1_000_000, 100_000_000);
@@ -522,21 +598,24 @@ impl PtpAnchor {
     }
 
     /// Given a PTP clock offset, compute the local time (ns) when an RTP frame should play.
-    /// `ptp_offset` = add to local time to get master time (from PtpClock).
-    pub fn local_playout_time(&self, rtp_timestamp: u32, ptp_offset: u64) -> u64 {
+    /// `ptp_offset` = add to local time to get master time (from PtpClock), and can be negative.
+    pub fn local_playout_time(&self, rtp_timestamp: u32, ptp_offset: i64) -> u64 {
         if self.sample_rate == 0 {
             // Defensive fallback for malformed or absent sample-rate signaling.
-            return self.anchor_network_time_ns.wrapping_sub(ptp_offset);
+            let local = (self.anchor_network_time_ns as i128) - (ptp_offset as i128);
+            return local.clamp(0, u64::MAX as i128) as u64;
         }
-        let frame_diff = rtp_timestamp.wrapping_sub(self.anchor_rtp) as i64;
-        let time_diff_ns = (frame_diff * 1_000_000_000) / self.sample_rate as i64;
-        let master_playout = (self.anchor_network_time_ns as i64 + time_diff_ns) as u64;
+        // Cast through i32 so near-wrap old/out-of-order packets keep a negative delta.
+        let frame_diff = rtp_timestamp.wrapping_sub(self.anchor_rtp) as i32 as i128;
+        let time_diff_ns = (frame_diff * 1_000_000_000) / self.sample_rate as i128;
+        let master_playout = (self.anchor_network_time_ns as i128) + time_diff_ns;
         // local_time = master_time - offset
-        master_playout.wrapping_sub(ptp_offset)
+        let local = master_playout - (ptp_offset as i128);
+        local.clamp(0, u64::MAX as i128) as u64
     }
 
     /// How many nanoseconds until this RTP frame should play?
-    pub fn delay_until_playout(&self, rtp_timestamp: u32, ptp_offset: u64) -> i64 {
+    pub fn delay_until_playout(&self, rtp_timestamp: u32, ptp_offset: i64) -> i64 {
         let target = self.local_playout_time(rtp_timestamp, ptp_offset);
         let now = now_ns();
         (target as i128 - now as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64
@@ -573,6 +652,30 @@ mod anchor_tests {
     }
 
     #[test]
+    fn anchor_playout_48000_half_second() {
+        let anchor = PtpAnchor::new(1, 0, 3, 0, 48000);
+        // 24000 frames later = 0.5 second
+        let local = anchor.local_playout_time(24_000, 0);
+        assert_eq!(local, 3_500_000_000);
+    }
+
+    #[test]
+    fn anchor_playout_96000_one_second() {
+        let anchor = PtpAnchor::new(1, 0, 20, 0, 96_000);
+        // 96000 frames later = 1 second
+        let local = anchor.local_playout_time(96_000, 0);
+        assert_eq!(local, 21_000_000_000);
+    }
+
+    #[test]
+    fn anchor_playout_96000_quarter_second_with_offset() {
+        let anchor = PtpAnchor::new(1, 0, 8, 0, 96_000);
+        // 24000 frames later = 0.25 second, then subtract 10ms offset
+        let local = anchor.local_playout_time(24_000, 10_000_000);
+        assert_eq!(local, 8_240_000_000);
+    }
+
+    #[test]
     fn anchor_network_frac_conversion() {
         // frac = 0x8000000000000000 means 0.5 seconds
         let anchor = PtpAnchor::new(1, 0, 1, 0x8000_0000_0000_0000, 44100);
@@ -592,5 +695,26 @@ mod anchor_tests {
         // RTP wrapped: delta should be 200 samples, not a large negative jump.
         let local = anchor.local_playout_time(99, 0);
         assert_eq!(local, 10_004_535_147);
+    }
+
+    #[test]
+    fn anchor_allows_negative_ptp_offset() {
+        let anchor = PtpAnchor::new(1, 0, 10, 0, 44100);
+        let local = anchor.local_playout_time(0, -500_000_000);
+        assert_eq!(local, 10_500_000_000);
+    }
+
+    #[test]
+    fn anchor_old_packet_uses_negative_delta() {
+        let anchor = PtpAnchor::new(1, 1000, 10, 0, 44100);
+        let local = anchor.local_playout_time(900, 0);
+        assert_eq!(local, 9_997_732_427);
+    }
+
+    #[test]
+    fn anchor_clamps_negative_local_time_to_zero() {
+        let anchor = PtpAnchor::new(1, 0, 0, 0, 44100);
+        let local = anchor.local_playout_time(0, 1);
+        assert_eq!(local, 0);
     }
 }

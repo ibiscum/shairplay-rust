@@ -305,6 +305,7 @@ mod tests {
             identity_seed: [1u8; 32],
             output_sample_rate: None,
             output_max_channels: None,
+            audio_buffer_size: 0x10_0000,
             #[cfg(feature = "ap2")]
             pin: None,
             #[cfg(feature = "video")]
