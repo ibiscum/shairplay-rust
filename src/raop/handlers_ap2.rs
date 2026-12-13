@@ -352,12 +352,24 @@ pub(crate) fn handle_pair_setup_pin(
 /// Build the `updateInfo` `POST /command` message queued on a freshly-opened
 /// event channel (status flags, features, model, versions). Identical for the
 /// RC-only and normal event channels.
-fn build_update_info_message(requires_pin_pairing: bool, already_paired: bool) -> Option<Vec<u8>> {
+fn build_update_info_message(
+    requires_pin_pairing: bool,
+    already_paired: bool,
+    device_id: &str,
+    pairing_id: &str,
+    airplay_name: &str,
+    hwaddr: &[u8],
+) -> Option<Vec<u8>> {
     use crate::raop::config;
 
     let mut update_info = plist::Dictionary::new();
     update_info.insert("type".into(), plist::Value::String("updateInfo".into()));
     let mut value = plist::Dictionary::new();
+    let hw = crate::util::hwaddr_airplay(hwaddr);
+    value.insert("deviceID".into(), plist::Value::String(device_id.to_string()));
+    value.insert("macAddress".into(), plist::Value::String(hw));
+    value.insert("pi".into(), plist::Value::String(pairing_id.to_string()));
+    value.insert("name".into(), plist::Value::String(airplay_name.to_string()));
     value.insert(
         "statusFlags".into(),
         plist::Value::Integer(
@@ -701,6 +713,10 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
                     if let Some(msg) = build_update_info_message(
                         conn.shared.pin.is_some(),
                         conn.shared.pairing_store.has_any_pairing(),
+                        &conn.shared.device_id,
+                        &conn.shared.pairing_id,
+                        &conn.shared.airplay_name,
+                        &conn.shared.hwaddr,
                     ) {
                         let _ = tx.send(msg);
                         tracing::debug!("updateInfo queued for RC event channel");
@@ -767,6 +783,10 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
             if let Some(msg) = build_update_info_message(
                 conn.shared.pin.is_some(),
                 conn.shared.pairing_store.has_any_pairing(),
+                &conn.shared.device_id,
+                &conn.shared.pairing_id,
+                &conn.shared.airplay_name,
+                &conn.shared.hwaddr,
             ) {
                 let _ = tx.send(msg);
                 tracing::debug!("updateInfo queued for event channel");
@@ -1662,7 +1682,15 @@ mod tests {
 
     #[test]
     fn build_update_info_message_contains_command_and_plist() {
-        let msg = build_update_info_message(true, false).expect("updateInfo should build");
+        let msg = build_update_info_message(
+            true,
+            false,
+            "10:20:30:40:50:60",
+            "pairing-id",
+            "test-airplay",
+            &[0x10, 0x20, 0x30, 0x40, 0x50, 0x60],
+        )
+        .expect("updateInfo should build");
         let header_end = msg
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
@@ -1684,7 +1712,15 @@ mod tests {
 
     #[test]
     fn build_update_info_message_uses_config_status_flags() {
-        let msg = build_update_info_message(true, true).expect("updateInfo should build");
+        let msg = build_update_info_message(
+            true,
+            true,
+            "10:20:30:40:50:60",
+            "pairing-id",
+            "test-airplay",
+            &[0x10, 0x20, 0x30, 0x40, 0x50, 0x60],
+        )
+        .expect("updateInfo should build");
         let header_end = msg
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
