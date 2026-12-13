@@ -83,6 +83,12 @@ const ROUTES: &[Route] = &[
         path: "/pair-setup",
         handler: handlers_ap2::handle_pair_setup,
     },
+    #[cfg(feature = "ap2")]
+    Route {
+        method: "POST",
+        path: "/pair-setup-pin",
+        handler: handlers_ap2::handle_pair_setup_pin,
+    },
     #[cfg(not(feature = "ap2"))]
     Route {
         method: "POST",

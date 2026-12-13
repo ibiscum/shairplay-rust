@@ -302,6 +302,19 @@ pub(crate) fn handle_pair_pin_start(
 }
 
 #[cfg(feature = "ap2")]
+/// AP2 `/pair-setup-pin`: PIN-pairing setup variant used by some senders.
+///
+/// The payload and state machine are handled by the regular AP2 pair-setup path.
+pub(crate) fn handle_pair_setup_pin(
+    conn: &mut RaopConnection,
+    request: &HttpRequest,
+    response: &mut HttpResponse,
+) -> Option<Vec<u8>> {
+    tracing::debug!("Routing /pair-setup-pin through AP2 pair-setup handler");
+    handle_pair_setup(conn, request, response)
+}
+
+#[cfg(feature = "ap2")]
 /// Build the `updateInfo` `POST /command` message queued on a freshly-opened
 /// event channel (status flags, features, model, versions). Identical for the
 /// RC-only and normal event channels.
@@ -2077,6 +2090,23 @@ mod tests {
         let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
 
         let out = handle_pair_setup(&mut conn, &req, &mut resp)
+            .expect("legacy pair-setup should return key");
+        assert_eq!(out.len(), 32);
+        assert!(conn.srp_server.is_none());
+    }
+
+    #[test]
+    fn pair_setup_pin_routes_through_pair_setup_logic() {
+        let mut conn = test_connection();
+        let req = request_with_body(
+            "POST",
+            "/pair-setup-pin",
+            &[0x11u8; 32],
+            Some("application/octet-stream"),
+        );
+        let mut resp = HttpResponse::new("RTSP/1.0", 200, "OK");
+
+        let out = handle_pair_setup_pin(&mut conn, &req, &mut resp)
             .expect("legacy pair-setup should return key");
         assert_eq!(out.len(), 32);
         assert!(conn.srp_server.is_none());
