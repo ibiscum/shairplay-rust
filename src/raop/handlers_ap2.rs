@@ -87,8 +87,42 @@ pub(crate) fn handle_pair_setup(
         }
         3 => {
             let srp = conn.srp_server.as_mut()?;
-            let ok = srp.process_m3(data).ok()?;
-            let m4 = srp.build_m4().ok()?;
+            let ok = match srp.process_m3(data) {
+                Ok(ok) => ok,
+                Err(e) => {
+                    tracing::warn!("pair-setup M3 failed: {e}");
+                    conn.shared.handler.on_error(&ShairplayError::Crypto(e));
+                    return None;
+                }
+            };
+            let m4 = match srp.build_m4() {
+                Ok(m4) => m4,
+                Err(e) => {
+                    tracing::warn!("pair-setup M4 build failed: {e}");
+                    conn.shared.handler.on_error(&ShairplayError::Crypto(e));
+                    return None;
+                }
+            };
+            let (m4_has_proof, m4_error_code) = match crate::crypto::tlv::TlvValues::decode(&m4) {
+                Ok(m4_tlv) => (
+                    m4_tlv.get_type(crate::crypto::tlv::TlvType::Proof).is_some(),
+                    m4_tlv
+                        .get_type(crate::crypto::tlv::TlvType::Error)
+                        .and_then(|v| v.first().copied()),
+                ),
+                Err(e) => {
+                    tracing::debug!("pair-setup M4 TLV decode failed for summary: {e}");
+                    (false, None)
+                }
+            };
+            tracing::info!(
+                ok,
+                is_transient = srp.is_transient(),
+                m4_has_proof,
+                m4_error_code,
+                m4_len = m4.len(),
+                "AP2 pair-setup M3/M4 summary"
+            );
             if ok && srp.is_transient() {
                 conn.ap2_shared_secret = srp
                     .shared_secret()
