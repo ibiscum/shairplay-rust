@@ -176,6 +176,11 @@ pub(crate) const AP2_STATUS_ONE_TIME_PAIRING_REQUIRED: u32 = 1 << 9;
 #[cfg(feature = "ap2")]
 pub(crate) const AP2_STATUS_DEVICE_SETUP_FOR_HK_ACCESS_CONTROL: u32 = 1 << 10;
 
+/// Optional debug override for AP2 status flags used by `/info`, `updateInfo`,
+/// and mDNS (`sf`/`flags`) generation.
+#[cfg(feature = "ap2")]
+const AP2_STATUS_FLAGS_OVERRIDE_ENV: &str = "SHAIRPLAY_AP2_STATUS_FLAGS_OVERRIDE";
+
 /// Build AP2 statusFlags for the selected pairing mode.
 ///
 /// Matches the flag *structure* real Apple TVs advertise (`flags=0x18644` =
@@ -190,6 +195,14 @@ pub(crate) const AP2_STATUS_DEVICE_SETUP_FOR_HK_ACCESS_CONTROL: u32 = 1 << 10;
 /// connection. Bit 9 says "I'm a PIN device"; bit 10 says "already set up".
 #[cfg(feature = "ap2")]
 pub(crate) fn ap2_status_flags(requires_pin_pairing: bool, already_paired: bool) -> u32 {
+    if let Some(override_flags) = ap2_status_flags_override() {
+        return override_flags;
+    }
+    ap2_status_flags_default(requires_pin_pairing, already_paired)
+}
+
+#[cfg(feature = "ap2")]
+fn ap2_status_flags_default(requires_pin_pairing: bool, already_paired: bool) -> u32 {
     let mut flags = AP2_STATUS_AUDIO_ATTACHED;
     if requires_pin_pairing {
         flags |= AP2_STATUS_ONE_TIME_PAIRING_REQUIRED;
@@ -200,6 +213,41 @@ pub(crate) fn ap2_status_flags(requires_pin_pairing: bool, already_paired: bool)
     flags
 }
 
+#[cfg(feature = "ap2")]
+fn ap2_status_flags_override() -> Option<u32> {
+    use std::sync::OnceLock;
+
+    static OVERRIDE: OnceLock<Option<u32>> = OnceLock::new();
+    *OVERRIDE.get_or_init(|| {
+        let Some(raw) = std::env::var(AP2_STATUS_FLAGS_OVERRIDE_ENV).ok() else {
+            return None;
+        };
+        let value = raw.trim();
+        if value.is_empty() {
+            return None;
+        }
+
+        match parse_status_flags_override(value) {
+            Some(flags) => {
+                tracing::warn!(
+                    env = AP2_STATUS_FLAGS_OVERRIDE_ENV,
+                    status_flags = format_args!("{flags:#x}"),
+                    "AP2 status flags override active (debug only)"
+                );
+                Some(flags)
+            }
+            None => {
+                tracing::warn!(
+                    env = AP2_STATUS_FLAGS_OVERRIDE_ENV,
+                    value,
+                    "Ignoring invalid AP2 status flags override"
+                );
+                None
+            }
+        }
+    })
+}
+
 #[cfg(all(test, feature = "ap2"))]
 mod status_flag_tests {
     use super::*;
@@ -207,18 +255,18 @@ mod status_flag_tests {
     #[test]
     fn status_flags_match_apple_tv_structure() {
         assert_eq!(
-            ap2_status_flags(false, false),
+            ap2_status_flags_default(false, false),
             0x004,
             "transient (PIN-less)"
         );
         assert_eq!(
-            ap2_status_flags(false, true),
+            ap2_status_flags_default(false, true),
             0x004,
             "transient (paired irrelevant)"
         );
-        assert_eq!(ap2_status_flags(true, false), 0x204, "PIN, unpaired");
+        assert_eq!(ap2_status_flags_default(true, false), 0x204, "PIN, unpaired");
         assert_eq!(
-            ap2_status_flags(true, true),
+            ap2_status_flags_default(true, true),
             0x604,
             "PIN, paired (bits 9+10, like Apple TV)"
         );
@@ -226,16 +274,16 @@ mod status_flag_tests {
 
     #[test]
     fn status_flags_are_composed_from_named_bits() {
-        let transient = ap2_status_flags(false, false);
+        let transient = ap2_status_flags_default(false, false);
         assert_eq!(transient, AP2_STATUS_AUDIO_ATTACHED);
 
-        let pin_unpaired = ap2_status_flags(true, false);
+        let pin_unpaired = ap2_status_flags_default(true, false);
         assert_eq!(
             pin_unpaired,
             AP2_STATUS_AUDIO_ATTACHED | AP2_STATUS_ONE_TIME_PAIRING_REQUIRED
         );
 
-        let pin_paired = ap2_status_flags(true, true);
+        let pin_paired = ap2_status_flags_default(true, true);
         assert_eq!(
             pin_paired,
             AP2_STATUS_AUDIO_ATTACHED
@@ -243,6 +291,30 @@ mod status_flag_tests {
                 | AP2_STATUS_DEVICE_SETUP_FOR_HK_ACCESS_CONTROL
         );
     }
+
+    #[test]
+    fn status_flags_override_parser_accepts_hex_and_decimal() {
+        assert_eq!(parse_status_flags_override("0x204"), Some(0x204));
+        assert_eq!(parse_status_flags_override("604"), Some(604));
+        assert_eq!(parse_status_flags_override(""), None);
+        assert_eq!(parse_status_flags_override("0x"), None);
+        assert_eq!(parse_status_flags_override("bogus"), None);
+    }
+}
+
+#[cfg(feature = "ap2")]
+fn parse_status_flags_override(value: &str) -> Option<u32> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if let Some(hex) = value
+        .strip_prefix("0x")
+        .or_else(|| value.strip_prefix("0X"))
+    {
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    value.parse::<u32>().ok()
 }
 
 // --- Screen Mirroring (Video) Display Specifications ---
