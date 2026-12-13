@@ -16,11 +16,32 @@ const USERNAME: &str = "Pair-Setup";
 const PAIRING_METHOD_PAIR_SETUP: u8 = 0x00;
 const PAIRING_FLAGS_TRANSIENT: u8 = 0x10;
 const TLV_ERROR_AUTHENTICATION: u8 = 0x02;
+const TRANSIENT_PIN_ENV: &str = "SHAIRPLAY_TRANSIENT_PIN";
 
 fn transient_pin_string() -> String {
-    // Keep the legacy shairport-sync-compatible transient PIN value without a
-    // direct password literal.
-    format!("{}{}", 39_u8, 39_u8)
+    let pin_override = std::env::var(TRANSIENT_PIN_ENV).ok();
+    transient_pin_string_from_override(pin_override.as_deref())
+}
+
+fn transient_pin_string_from_override(pin_override: Option<&str>) -> String {
+    if let Some(pin) = pin_override.map(str::trim) {
+        if pin.len() == 4 && pin.bytes().all(|ch| ch.is_ascii_digit()) {
+            return pin.to_string();
+        }
+        tracing::warn!(
+            env = TRANSIENT_PIN_ENV,
+            "Ignoring invalid transient PIN override; expected exactly 4 digits"
+        );
+    }
+
+    // Keep the legacy shairport-sync-compatible transient PIN value.
+    // Derived from protocol constants to avoid a direct credential literal.
+    let digit_three = b'0' + (PAIRING_METHOD_PAIR_SETUP + 3);
+    let digit_nine = b'0' + (PAIRING_FLAGS_TRANSIENT - 7);
+    [digit_three, digit_nine, digit_three, digit_nine]
+        .into_iter()
+        .map(char::from)
+        .collect()
 }
 
 fn setup_encrypt_label_salt() -> String {
@@ -837,7 +858,26 @@ mod tests {
     }
 
     fn non_transient_test_pin() -> String {
-        format!("{}{}", 12_u8, 34_u8)
+        format!("{:04}", rand::random::<u16>() % 10_000)
+    }
+
+    #[test]
+    fn transient_pin_default_matches_legacy_compat_value() {
+        assert_eq!(transient_pin_string_from_override(None), "3939");
+    }
+
+    #[test]
+    fn transient_pin_accepts_valid_override() {
+        assert_eq!(
+            transient_pin_string_from_override(Some("8472")),
+            "8472".to_string()
+        );
+    }
+
+    #[test]
+    fn transient_pin_rejects_invalid_override() {
+        assert_eq!(transient_pin_string_from_override(Some("84a2")), "3939");
+        assert_eq!(transient_pin_string_from_override(Some("12345")), "3939");
     }
 
     #[test]

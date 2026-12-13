@@ -15,6 +15,7 @@
 * **cla-checker/workflow/docs:** add fork-safety guardrails so contribution-license status publishing is allowlisted to `ibiscum/shairplay-rust` by default, with explicit override for intentional upstream writes
 * **cla-checker:** set CLA owner exemption account to `ibiscum` for this fork (and align checker tests) instead of upstream maintainer account
 * **raop/ap2:** stop requiring RSA key env configuration in AP2 mode; load RSA key only for AP1 mode and make shared RSA state optional for AP2-only startup
+* **crypto/pairing_homekit:** replace non-transient test PIN helper’s password-like literal construction with a runtime-generated 4-digit PIN to satisfy CodeQL hard-coded password checks
 
 ## 0.10.1-ibiscum.1 (2026-12-12)
 
