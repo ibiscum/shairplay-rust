@@ -744,10 +744,12 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
     if timing == "PTP" {
         let mut tpi = plist::Dictionary::new();
         let self_ip = timing_peer_identity(conn);
-        let timing_peer_id = conn.shared.pairing_id.clone();
-        let supports_clock_port_matching_override = dict
-            .get("timingPeerInfo")
-            .and_then(plist::Value::as_dictionary)
+        let req_timing_peer = dict.get("timingPeerInfo").and_then(plist::Value::as_dictionary);
+        let timing_peer_id = req_timing_peer
+            .and_then(|peer| peer.get("ID").and_then(plist::Value::as_string))
+            .map(str::to_string)
+            .unwrap_or_else(|| conn.shared.pairing_id.clone());
+        let supports_clock_port_matching_override = req_timing_peer
             .and_then(|peer| {
                 peer.get("SupportsClockPortMatchingOverride")
                     .and_then(plist::Value::as_boolean)
