@@ -761,7 +761,9 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
             "SupportsClockPortMatchingOverride".into(),
             plist::Value::Boolean(supports_clock_port_matching_override),
         );
-        resp_dict.insert("timingPeerInfo".into(), plist::Value::Dictionary(tpi));
+        let tpi_value = plist::Value::Dictionary(tpi);
+        resp_dict.insert("timingPeerInfo".into(), tpi_value.clone());
+        resp_dict.insert("timingPeerList".into(), plist::Value::Array(vec![tpi_value]));
     }
 
     // Bind event port on same address family as the client connection
@@ -2234,6 +2236,12 @@ mod tests {
             .expect("Addresses array");
         assert_eq!(addrs.len(), 1);
         assert_eq!(addrs[0].as_string(), Some("127.0.0.1"));
+
+        let tpl = resp
+            .get("timingPeerList")
+            .and_then(|v| v.as_array())
+            .expect("timingPeerList array");
+        assert_eq!(tpl.len(), 1);
     }
 
     #[tokio::test]
@@ -2282,6 +2290,12 @@ mod tests {
             .expect("Addresses array");
         assert_eq!(addrs.len(), 1);
         assert_eq!(addrs[0].as_string(), Some("fe80::1%2"));
+
+        let tpl = resp
+            .get("timingPeerList")
+            .and_then(|v| v.as_array())
+            .expect("timingPeerList array");
+        assert_eq!(tpl.len(), 1);
     }
 
     #[tokio::test]
