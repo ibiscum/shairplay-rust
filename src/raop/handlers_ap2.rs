@@ -482,6 +482,24 @@ fn summarize_setup_response(dict: &plist::Dictionary) -> String {
         summary.push_str(&format!(" timingPort={timing_port}"));
     }
 
+    if let Some(tpi) = dict
+        .get("timingPeerInfo")
+        .and_then(plist::Value::as_dictionary)
+    {
+        if let Some(id) = tpi.get("ID").and_then(plist::Value::as_string) {
+            summary.push_str(&format!(" timingPeerInfo.ID={id}"));
+        }
+        if let Some(addrs) = tpi.get("Addresses").and_then(plist::Value::as_array) {
+            let addresses: Vec<&str> = addrs
+                .iter()
+                .filter_map(plist::Value::as_string)
+                .collect();
+            if !addresses.is_empty() {
+                summary.push_str(&format!(" timingPeerInfo.Addresses={}", addresses.join("|")));
+            }
+        }
+    }
+
     if let Some(streams) = dict.get("streams").and_then(plist::Value::as_array)
         && let Some(stream0) = streams.first().and_then(plist::Value::as_dictionary)
     {
@@ -743,6 +761,14 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
     resp_dict.insert(
         "timingPort".into(),
         plist::Value::Integer((timing_port as u64).into()),
+    );
+
+    tracing::debug!(
+        timing,
+        has_shared_secret = conn.ap2_shared_secret.is_some(),
+        event_port_response = event_port_resp,
+        timing_port,
+        "AP2 initial SETUP response values"
     );
 
     Some(resp_dict)
