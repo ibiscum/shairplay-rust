@@ -180,6 +180,10 @@ pub(crate) const AP2_STATUS_DEVICE_SETUP_FOR_HK_ACCESS_CONTROL: u32 = 1 << 10;
 /// and mDNS (`sf`/`flags`) generation.
 #[cfg(feature = "ap2")]
 const AP2_STATUS_FLAGS_OVERRIDE_ENV: &str = "SHAIRPLAY_AP2_STATUS_FLAGS_OVERRIDE";
+/// Optional debug override for AP2 features used by `/info`, `updateInfo`, and
+/// mDNS (`ft`/`features`) generation.
+#[cfg(feature = "ap2")]
+const AP2_FEATURES_OVERRIDE_ENV: &str = "SHAIRPLAY_AP2_FEATURES_OVERRIDE";
 
 /// Build AP2 statusFlags for the selected pairing mode.
 ///
@@ -199,6 +203,15 @@ pub(crate) fn ap2_status_flags(requires_pin_pairing: bool, already_paired: bool)
         return override_flags;
     }
     ap2_status_flags_default(requires_pin_pairing, already_paired)
+}
+
+/// Build AP2 feature bitfield for the selected pairing mode.
+#[cfg(feature = "ap2")]
+pub(crate) fn ap2_features_for_pairing(requires_pin_pairing: bool) -> u64 {
+    if let Some(override_features) = ap2_features_override() {
+        return override_features;
+    }
+    crate::net::features::receiver_features_for_pairing(requires_pin_pairing)
 }
 
 #[cfg(feature = "ap2")]
@@ -241,6 +254,41 @@ fn ap2_status_flags_override() -> Option<u32> {
                     env = AP2_STATUS_FLAGS_OVERRIDE_ENV,
                     value,
                     "Ignoring invalid AP2 status flags override"
+                );
+                None
+            }
+        }
+    })
+}
+
+#[cfg(feature = "ap2")]
+fn ap2_features_override() -> Option<u64> {
+    use std::sync::OnceLock;
+
+    static OVERRIDE: OnceLock<Option<u64>> = OnceLock::new();
+    *OVERRIDE.get_or_init(|| {
+        let Some(raw) = std::env::var(AP2_FEATURES_OVERRIDE_ENV).ok() else {
+            return None;
+        };
+        let value = raw.trim();
+        if value.is_empty() {
+            return None;
+        }
+
+        match parse_features_override(value) {
+            Some(features) => {
+                tracing::warn!(
+                    env = AP2_FEATURES_OVERRIDE_ENV,
+                    features = format_args!("{features:#x}"),
+                    "AP2 features override active (debug only)"
+                );
+                Some(features)
+            }
+            None => {
+                tracing::warn!(
+                    env = AP2_FEATURES_OVERRIDE_ENV,
+                    value,
+                    "Ignoring invalid AP2 features override"
                 );
                 None
             }
@@ -300,10 +348,29 @@ mod status_flag_tests {
         assert_eq!(parse_status_flags_override("0x"), None);
         assert_eq!(parse_status_flags_override("bogus"), None);
     }
+
+    #[test]
+    fn features_override_parser_accepts_hex_and_decimal() {
+        assert_eq!(parse_features_override("0x527FFEE6"), Some(0x527FFEE6));
+        assert_eq!(parse_features_override("1234"), Some(1234));
+        assert_eq!(parse_features_override(""), None);
+        assert_eq!(parse_features_override("0x"), None);
+        assert_eq!(parse_features_override("bogus"), None);
+    }
 }
 
 #[cfg(feature = "ap2")]
 fn parse_status_flags_override(value: &str) -> Option<u32> {
+    parse_u64_override(value).and_then(|v| u32::try_from(v).ok())
+}
+
+#[cfg(feature = "ap2")]
+fn parse_features_override(value: &str) -> Option<u64> {
+    parse_u64_override(value)
+}
+
+#[cfg(feature = "ap2")]
+fn parse_u64_override(value: &str) -> Option<u64> {
     let value = value.trim();
     if value.is_empty() {
         return None;
@@ -312,9 +379,9 @@ fn parse_status_flags_override(value: &str) -> Option<u32> {
         .strip_prefix("0x")
         .or_else(|| value.strip_prefix("0X"))
     {
-        return u32::from_str_radix(hex, 16).ok();
+        return u64::from_str_radix(hex, 16).ok();
     }
-    value.parse::<u32>().ok()
+    value.parse::<u64>().ok()
 }
 
 // --- Screen Mirroring (Video) Display Specifications ---

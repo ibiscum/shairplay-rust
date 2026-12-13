@@ -207,7 +207,7 @@ pub(crate) fn handle_info(
     let hw = crate::util::hwaddr_airplay(&conn.shared.hwaddr);
     let requires_pin_pairing = conn.shared.pin.is_some();
     let already_paired = conn.shared.pairing_store.has_any_pairing();
-    let features = crate::net::features::receiver_features_for_pairing(requires_pin_pairing);
+    let features = config::ap2_features_for_pairing(requires_pin_pairing);
     let status_flags = config::ap2_status_flags(requires_pin_pairing, already_paired);
 
     let mut dict = plist::Dictionary::new();
@@ -319,10 +319,7 @@ fn build_update_info_message(requires_pin_pairing: bool, already_paired: bool) -
     );
     value.insert(
         "features".into(),
-        plist::Value::Integer(
-            (crate::net::features::receiver_features_for_pairing(requires_pin_pairing) as i64)
-                .into(),
-        ),
+        plist::Value::Integer((config::ap2_features_for_pairing(requires_pin_pairing) as i64).into()),
     );
     value.insert(
         "model".into(),
