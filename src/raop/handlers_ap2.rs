@@ -728,10 +728,23 @@ fn setup_initial(conn: &mut RaopConnection, dict: &plist::Dictionary) -> Option<
     if timing == "PTP" {
         let mut tpi = plist::Dictionary::new();
         let self_ip = timing_peer_identity(conn);
+        let timing_peer_id = conn.shared.pairing_id.clone();
+        let supports_clock_port_matching_override = dict
+            .get("timingPeerInfo")
+            .and_then(plist::Value::as_dictionary)
+            .and_then(|peer| {
+                peer.get("SupportsClockPortMatchingOverride")
+                    .and_then(plist::Value::as_boolean)
+            })
+            .unwrap_or(false);
         tracing::debug!(self_ip, "timingPeerInfo address");
         let addrs = vec![plist::Value::String(self_ip.clone())];
         tpi.insert("Addresses".into(), plist::Value::Array(addrs));
-        tpi.insert("ID".into(), plist::Value::String(self_ip));
+        tpi.insert("ID".into(), plist::Value::String(timing_peer_id));
+        tpi.insert(
+            "SupportsClockPortMatchingOverride".into(),
+            plist::Value::Boolean(supports_clock_port_matching_override),
+        );
         resp_dict.insert("timingPeerInfo".into(), plist::Value::Dictionary(tpi));
     }
 
@@ -2156,6 +2169,12 @@ mod tests {
 
         let mut dict = plist::Dictionary::new();
         dict.insert("timingProtocol".into(), plist::Value::String("PTP".into()));
+        let mut req_tpi = plist::Dictionary::new();
+        req_tpi.insert(
+            "SupportsClockPortMatchingOverride".into(),
+            plist::Value::Boolean(true),
+        );
+        dict.insert("timingPeerInfo".into(), plist::Value::Dictionary(req_tpi));
 
         let resp = setup_initial(&mut conn, &dict).expect("ptp setup should succeed");
         let tpi = resp
@@ -2166,7 +2185,12 @@ mod tests {
             .get("ID")
             .and_then(|v| v.as_string())
             .expect("timing peer ID");
-        assert_eq!(id, "127.0.0.1");
+        assert_eq!(id, "pairing-id");
+        assert_eq!(
+            tpi.get("SupportsClockPortMatchingOverride")
+                .and_then(|v| v.as_boolean()),
+            Some(true)
+        );
 
         let addrs = tpi
             .get("Addresses")
@@ -2193,6 +2217,12 @@ mod tests {
 
         let mut dict = plist::Dictionary::new();
         dict.insert("timingProtocol".into(), plist::Value::String("PTP".into()));
+        let mut req_tpi = plist::Dictionary::new();
+        req_tpi.insert(
+            "SupportsClockPortMatchingOverride".into(),
+            plist::Value::Boolean(true),
+        );
+        dict.insert("timingPeerInfo".into(), plist::Value::Dictionary(req_tpi));
 
         let resp = setup_initial(&mut conn, &dict).expect("ptp setup should succeed");
         let tpi = resp
@@ -2203,7 +2233,12 @@ mod tests {
             .get("ID")
             .and_then(|v| v.as_string())
             .expect("timing peer ID");
-        assert_eq!(id, "fe80::1%2");
+        assert_eq!(id, "pairing-id");
+        assert_eq!(
+            tpi.get("SupportsClockPortMatchingOverride")
+                .and_then(|v| v.as_boolean()),
+            Some(true)
+        );
 
         let addrs = tpi
             .get("Addresses")
