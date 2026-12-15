@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Bug Fixes
+
+* **workflows/release-please:** add a hard repository guard so release automation only runs on `metaneutrons/shairplay-rust` and is skipped on this fork
+
 
 ## 0.10.1-ibiscum.3 (2026-12-15)
 
