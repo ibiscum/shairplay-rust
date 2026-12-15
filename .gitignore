@@ -19,6 +19,7 @@ coverage/
 !.env.example
 *.log
 persistence.json
+state.json
 
 # Editors and operating systems
 .DS_Store

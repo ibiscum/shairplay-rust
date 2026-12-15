@@ -539,12 +539,20 @@ mod ap1_tests {
 
     #[test]
     fn ap1_custom_advertisement_controls_cn_and_et_txt() {
+        #[cfg(feature = "fairplay")]
+        let encryption = vec![
+            crate::raop::Ap1Encryption::FairPlay,
+            crate::raop::Ap1Encryption::Rsa,
+        ];
+        #[cfg(not(feature = "fairplay"))]
+        let encryption = vec![
+            crate::raop::Ap1Encryption::None,
+            crate::raop::Ap1Encryption::Rsa,
+        ];
+
         let advertisement = Ap1Advertisement::try_new(
             Some(vec![crate::raop::Ap1Codec::Alac]),
-            Some(vec![
-                crate::raop::Ap1Encryption::FairPlay,
-                crate::raop::Ap1Encryption::Rsa,
-            ]),
+            Some(encryption),
         )
         .unwrap();
         let info = AirPlayServiceInfo::new_with_ap1_advertisement(
@@ -562,7 +570,10 @@ mod ap1_tests {
                 .map(|(_, v)| v.as_str())
         };
         assert_eq!(find("cn"), Some("1"));
+        #[cfg(feature = "fairplay")]
         assert_eq!(find("et"), Some("3,1"));
+        #[cfg(not(feature = "fairplay"))]
+        assert_eq!(find("et"), Some("0,1"));
     }
 }
 

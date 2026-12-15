@@ -1229,6 +1229,57 @@ mod tests {
     }
 
     #[test]
+    fn seq_in_inclusive_range_handles_ap2_wraparound_and_masking() {
+        let high = AP2_SEQ_MASK - 2; // ...1111101
+        let low = 2u32;
+
+        assert!(seq_in_inclusive_range(high, high, low));
+        assert!(seq_in_inclusive_range(AP2_SEQ_MASK, high, low));
+        assert!(seq_in_inclusive_range(0, high, low));
+        assert!(seq_in_inclusive_range(low, high, low));
+        assert!(!seq_in_inclusive_range(100, high, low));
+
+        // High bits outside the AP2 sequence mask must be ignored.
+        assert!(seq_in_inclusive_range(
+            AP2_SEQ_MASK | (1 << 24),
+            high | (1 << 24),
+            low | (1 << 24),
+        ));
+    }
+
+    #[test]
+    fn apply_playout_command_flush_honors_wrapped_ap2_sequence_range() {
+        let mut s = fresh_state();
+
+        let mut keep_outside = make_buffered_frame(vec![0.1]);
+        keep_outside.seq = 120;
+        s.buffer.insert(1_000, keep_outside);
+
+        let mut drop_high = make_buffered_frame(vec![0.2]);
+        drop_high.seq = AP2_SEQ_MASK - 1;
+        s.buffer.insert(2_000, drop_high);
+
+        let mut drop_low = make_buffered_frame(vec![0.3]);
+        drop_low.seq = 1;
+        s.buffer.insert(3_000, drop_low);
+
+        let keep_running = apply_playout_command(
+            &mut s,
+            PlayoutCommand::Flush {
+                from_seq: AP2_SEQ_MASK - 2,
+                until_seq: 2,
+            },
+            now_ns,
+        );
+
+        assert!(keep_running);
+        assert!(s.flush_pending);
+        assert!(s.buffer.contains_key(&1_000));
+        assert!(!s.buffer.contains_key(&2_000));
+        assert!(!s.buffer.contains_key(&3_000));
+    }
+
+    #[test]
     fn trim_buffer_to_budget_discards_oldest_timestamp_entries() {
         let mut s = fresh_state();
         for ts in 0..(MAX_BUFFERED_FRAMES + 3) as u32 {

@@ -3,6 +3,30 @@
 ## Unreleased
 
 
+## 0.10.1-ibiscum.3 (2026-12-15)
+
+### Documentation
+
+* **examples/player:** add a guide to runtime options, Cargo features, and setup
+* **docs/lenovo-t420-sound-keys:** add Lenovo T420 mute/volume hotkey troubleshooting with `acpid` event verification and a confirmed `amixer`-based handler
+
+### Features
+
+* **examples/player:** make the H.264 screen-mirroring display opt-in with `player-video-display`, leaving default player builds audio-only
+
+### Bug Fixes
+
+* **features/ap2:** enable the FairPlay `/fp-setup` route required by AP2 senders
+
+* **build/examples:** keep the real `player` audio runtime and its `cpal` dependency enabled on Linux; the example requires ALSA development packages (such as `libasound2-dev`) rather than a platform-disabled stub, and now loads `.env` so `SHAIRPLAY_RSA_KEY_PEM`/`SHAIRPLAY_RSA_KEY_PATH` are picked up automatically
+* **examples/player:** add a 1-second debug PCM meter (RMS/peak/sample count) in `audio_process` so `RUST_LOG=debug` runs can confirm non-zero post-resample/mixdown audio
+* **examples/player/video:** honor AvcC-announced NAL length field width when converting payload NAL units to Annex B (instead of assuming 4-byte lengths), and add regressions for 2-byte prefix handling
+* **raop/realtime_audio tests:** add regression coverage that zero-valued AP2 realtime setup fields are normalized to safe defaults before `audio_init` format negotiation
+* **raop/rtp:** report negotiated output sample rate to `audio_init` only when resampling is compiled; otherwise keep advertised AP1 sample rate at source native, with regression coverage
+* **tests/feature-gating:** make AP1 FairPlay advertisement assertions conditional and gate `/fp-setup` integration coverage behind the `fairplay` feature so `--no-default-features` test runs no longer reference FairPlay-only behavior
+* **raop/buffered_audio tests:** add AP2 23-bit sequence wraparound/masking regressions for flush-range matching to keep wrapped sequence eviction behavior pinned
+
+
 ## 0.10.1-ibiscum.2 (2026-12-13)
 
 

@@ -403,6 +403,16 @@ fn handle_teardown(
 mod tests {
     use super::*;
 
+    #[cfg(feature = "ap2")]
+    #[test]
+    fn ap2_includes_fairplay_setup_route() {
+        assert!(
+            ROUTES
+                .iter()
+                .any(|route| { route.method == "POST" && route.path == "/fp-setup" })
+        );
+    }
+
     #[test]
     fn parse_rtp_info_seq_accepts_simple_and_mixed_order() {
         assert_eq!(parse_rtp_info_seq("seq=1234"), Some(1234));

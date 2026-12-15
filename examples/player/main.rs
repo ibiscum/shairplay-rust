@@ -11,6 +11,7 @@
 //!   cargo run --example player -- --bind 192.168.1.100 --bind fd00::1
 //!   cargo run --example player -- --persist state.json
 //!   cargo run --example player -- --resample
+//!   cargo run --example player --features player-video-display
 //!
 //! Then select the speaker as AirPlay output on your iPhone/Mac.
 
@@ -92,7 +93,7 @@ use std::path::PathBuf;
 #[cfg(feature = "ap2")]
 use shairplay::PairingStore;
 
-#[cfg(feature = "video")]
+#[cfg(feature = "player-video-display")]
 mod video_display;
 
 // --- HLS playback via mpv subprocess ---
@@ -330,8 +331,13 @@ impl AudioHandler for Handler {
             resampler: resampler.map(Mutex::new),
             source_channels: format.channels as usize,
             device_channels: self.device_channels as usize,
+            meter_sum_squares: 0.0,
+            meter_peak: 0.0,
+            meter_sample_count: 0,
+            meter_window_start: std::time::Instant::now(),
         })
     }
+
 }
 
 struct Session {
@@ -339,6 +345,10 @@ struct Session {
     resampler: Option<Mutex<ExampleResampler>>,
     source_channels: usize,
     device_channels: usize,
+    meter_sum_squares: f64,
+    meter_peak: f32,
+    meter_sample_count: usize,
+    meter_window_start: std::time::Instant,
 }
 
 impl AudioSession for Session {
@@ -360,6 +370,33 @@ impl AudioSession for Session {
         } else {
             samples
         };
+
+        for &sample in &final_samples {
+            let abs = sample.abs();
+            if abs > self.meter_peak {
+                self.meter_peak = abs;
+            }
+            self.meter_sum_squares += (sample as f64) * (sample as f64);
+        }
+        self.meter_sample_count += final_samples.len();
+
+        if self.meter_window_start.elapsed() >= std::time::Duration::from_secs(1) {
+            let rms = if self.meter_sample_count == 0 {
+                0.0
+            } else {
+                (self.meter_sum_squares / self.meter_sample_count as f64).sqrt() as f32
+            };
+            tracing::debug!(
+                rms,
+                peak = self.meter_peak,
+                samples = self.meter_sample_count,
+                "PCM meter (post-resample/mixdown)"
+            );
+            self.meter_sum_squares = 0.0;
+            self.meter_peak = 0.0;
+            self.meter_sample_count = 0;
+            self.meter_window_start = std::time::Instant::now();
+        }
 
         self.ring.lock().unwrap().push_samples(&final_samples);
     }
@@ -430,6 +467,12 @@ mod tests {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    match dotenvy::dotenv() {
+        Ok(path) => eprintln!("🔐 Loaded environment from {}", path.display()),
+        Err(dotenvy::Error::Io(err)) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => eprintln!("⚠️  Failed to load .env: {err}"),
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -598,7 +641,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         builder = builder.bind(BindConfig::new().addrs(bind_addrs));
     }
 
-    #[cfg(feature = "video")]
+    #[cfg(feature = "player-video-display")]
     let video_frame = {
         let vh = video_display::DisplayVideoHandler::new();
         let frame = vh.frame_buffer();
@@ -641,9 +684,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     eprintln!("   Press Ctrl+C to stop");
 
-    // If video is enabled, run the window loop on the main thread (required on macOS).
+    // If the player display is enabled, run its window loop on the main thread (required on macOS).
     // The window loop blocks until closed; Ctrl+C still works via signal handler.
-    #[cfg(feature = "video")]
+    #[cfg(feature = "player-video-display")]
     if let Some(frame) = video_frame {
         video_display::run_window(frame);
         eprintln!("\n🛑 Shutting down...");

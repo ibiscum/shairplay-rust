@@ -192,15 +192,27 @@ fn ap1_advertisement_defaults_and_custom_order_are_stable() {
 
     let custom = ap1_builder("CustomAdvertisement")
         .advertise_codecs([Ap1Codec::Alac, Ap1Codec::Pcm])
-        .advertise_encryption([
-            Ap1Encryption::FairPlay,
-            Ap1Encryption::None,
-            Ap1Encryption::Rsa,
-        ])
+        .advertise_encryption({
+            #[cfg(feature = "fairplay")]
+            {
+                [
+                    Ap1Encryption::FairPlay,
+                    Ap1Encryption::None,
+                    Ap1Encryption::Rsa,
+                ]
+            }
+            #[cfg(not(feature = "fairplay"))]
+            {
+                [Ap1Encryption::None, Ap1Encryption::Rsa]
+            }
+        })
         .build(empty_handler())
         .unwrap();
     assert_eq!(raop_txt(&custom.service_info(), "cn"), "1,0");
+    #[cfg(feature = "fairplay")]
     assert_eq!(raop_txt(&custom.service_info(), "et"), "3,0,1");
+    #[cfg(not(feature = "fairplay"))]
+    assert_eq!(raop_txt(&custom.service_info(), "et"), "0,1");
 }
 
 #[test]
@@ -546,6 +558,7 @@ async fn pair_setup_returns_public_key() {
 
 #[tokio::test]
 #[serial]
+#[cfg(feature = "fairplay")]
 async fn fp_setup_returns_142_bytes() {
     let (mut server, port, _) = start_server().await;
 
