@@ -190,14 +190,15 @@ limits and requirements for conformant receiver authentication.
 
 | Flag | Dependencies | Description |
 |------|-------------|-------------|
-| *(default)* | — | AirPlay 1 only |
+| *(default: `ap2`)* | (see `ap2`) | AirPlay 2 audio |
 | `pipewire-auth-setup-compat` | none | Experimental PipeWire probe acknowledgement; explicit runtime opt-in required |
 | `diagnostic-headers` | none | Opt-in, redacted RTSP request and response header diagnostics |
 | `dangerous-raw-headers` | (implies `diagnostic-headers`) | Raw header values for explicit use in debug-assertion builds |
 | `resample` | rubato | Sample rate conversion + channel mixdown |
-| `ap2` | chacha20poly1305, hkdf, symphonia, … (implies `resample`) | Full AirPlay 2 audio |
+| `ap2` | chacha20poly1305, hkdf, symphonia, … (implies `resample`, `fairplay`) | Full AirPlay 2 audio |
 | `video` | (implies `ap2`) | Legacy feature set for screen mirroring (`0x527FFEE6`) |
 | `hls` | (implies `video`) | HLS video playback (YouTube, etc.) — receiver relays URL to app |
+| `player-video-display` | minifb, openh264 (implies `video`) | Build the example player's H.264 screen-mirroring display; off by default for audio-only builds |
 
 AP2 crypto dependencies must stay on digest-compatible major lines. In
 particular, `hkdf` is intentionally pinned to the `0.12` line so it remains
@@ -309,27 +310,35 @@ See [AP2-STATUS.md](AP2-STATUS.md) for the full research. If you have further in
 
 ## Example Player
 
-The included example plays AirPlay audio through the system's default output device:
+The included example plays AirPlay audio through the system's default output
+device. See the [player example guide](docs/player-example.md) for all runtime
+options, Cargo features, persistence behavior, and setup details.
 
 ```bash
-# AirPlay 1
+# AirPlay 2 (default)
 cargo run --example player
 
-# AirPlay 2
-cargo run --example player --features ap2
+# AirPlay 1 (classic, without default features)
+cargo run --example player --no-default-features
 
 # With resampling to match output device rate (e.g. 44100→96000 Hz)
-cargo run --example player --features ap2 -- --resample
+cargo run --example player -- --resample
 
 # With persistent device identity (stable MAC + paired keys across restarts)
-cargo run --example player --features ap2 -- --persist state.json
+cargo run --example player -- --persist state.json
 
 # Custom name and interface binding
-cargo run --example player --features ap2 -- --name "Kitchen" --bind 192.168.1.100 --persist state.json --resample
+cargo run --example player -- --name "Kitchen" --bind 192.168.1.100 --persist state.json --resample
 
 # HLS video (YouTube) — requires mpv installed
 cargo run --example player --features hls -- --resample
+
+# AirPlay audio plus H.264 screen-mirroring display
+cargo run --example player --features player-video-display
 ```
+
+The screen-mirroring display is not built by default; `player-video-display`
+opts into the H.264 decoder and display window.
 
 Without `--persist`, the device gets a random MAC each run and the iPhone treats it as a new device. With `--persist`, the MAC and paired keys are saved to a JSON file.
 

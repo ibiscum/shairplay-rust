@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_builder;
 use shairplay::{RaopServer, RaopServerBuilder};
 
 #[path = "enabled/playback.rs"]

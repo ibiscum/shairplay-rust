@@ -169,6 +169,18 @@ fn make_resampler(
     }
 }
 
+fn announced_sample_rate(output_sample_rate: Option<u32>, src_sample_rate: u32) -> u32 {
+    #[cfg(feature = "resample")]
+    {
+        output_sample_rate.unwrap_or(src_sample_rate)
+    }
+    #[cfg(not(feature = "resample"))]
+    {
+        let _ = output_sample_rate;
+        src_sample_rate
+    }
+}
+
 impl RaopRtp {
     /// Create a new RTP session from SDP parameters and AES session keys.
     /// Does not bind sockets or start receiving — call [`start`](Self::start) for that.
@@ -242,10 +254,9 @@ impl RaopRtp {
                 codec: AudioCodec::Pcm,
                 bits: 32,
                 channels: format.num_channels,
-                // When resampling is enabled the audio delivered downstream is at
-                // the output rate, so announce that (matching the non-UDP path);
-                // fall back to the stream's native rate when not resampling.
-                sample_rate: self.output_sample_rate.unwrap_or(format.sample_rate),
+                // Advertise the actual downstream rate:
+                // target rate when resampling is compiled+active, otherwise source.
+                sample_rate: announced_sample_rate(self.output_sample_rate, format.sample_rate),
             });
 
             #[cfg(feature = "resample")]
@@ -325,7 +336,7 @@ impl RaopRtp {
                 codec: AudioCodec::Pcm,
                 bits: 32,
                 channels: format.num_channels,
-                sample_rate: self.output_sample_rate.unwrap_or(format.sample_rate),
+                sample_rate: announced_sample_rate(self.output_sample_rate, format.sample_rate),
             });
 
             #[cfg(feature = "resample")]
@@ -517,6 +528,20 @@ mod tests {
             IpAddr::V6(std::net::Ipv6Addr::UNSPECIFIED)
         );
         assert_eq!(rtp_bind_addr(non_link_local), non_link_local);
+    }
+
+    #[cfg(feature = "resample")]
+    #[test]
+    fn announced_sample_rate_uses_target_when_resample_enabled() {
+        assert_eq!(announced_sample_rate(Some(48_000), 44_100), 48_000);
+        assert_eq!(announced_sample_rate(None, 44_100), 44_100);
+    }
+
+    #[cfg(not(feature = "resample"))]
+    #[test]
+    fn announced_sample_rate_uses_source_without_resample() {
+        assert_eq!(announced_sample_rate(Some(48_000), 44_100), 44_100);
+        assert_eq!(announced_sample_rate(None, 44_100), 44_100);
     }
 
     #[tokio::test]

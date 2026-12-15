@@ -46,6 +46,7 @@ impl VideoHandler for DisplayVideoHandler {
             decoder: Decoder::new().expect("failed to create H.264 decoder"),
             frame: self.frame.clone(),
             sps_pps: Vec::new(),
+            nal_length_size: 4,
         })
     }
 }
@@ -56,6 +57,8 @@ struct DisplayVideoSession {
     frame: Arc<Mutex<FrameBuffer>>,
     /// Cached SPS/PPS NAL units from AvcC config.
     sps_pps: Vec<u8>,
+    /// NAL length field width from AvcC (1..=4 bytes).
+    nal_length_size: usize,
 }
 
 impl VideoSession for DisplayVideoSession {
@@ -63,7 +66,9 @@ impl VideoSession for DisplayVideoSession {
         match packet.kind {
             PacketKind::AvcC => {
                 // Parse AvcC box to extract SPS/PPS NAL units
-                self.sps_pps = parse_avcc(&packet.payload);
+                let (sps_pps, nal_length_size) = parse_avcc(&packet.payload);
+                self.sps_pps = sps_pps;
+                self.nal_length_size = nal_length_size;
                 if !self.sps_pps.is_empty() {
                     // Feed SPS/PPS to decoder
                     let _ = self.decoder.decode(&self.sps_pps);
@@ -71,8 +76,11 @@ impl VideoSession for DisplayVideoSession {
                 }
             }
             PacketKind::Payload => {
-                // Payload contains length-prefixed NAL units (4-byte big-endian length + NAL data)
-                let annexb = length_to_annexb(&packet.payload);
+                // Payload contains length-prefixed NAL units (width announced by AvcC).
+                let annexb = length_to_annexb_with_nal_length_size(
+                    &packet.payload,
+                    self.nal_length_size,
+                );
                 if annexb.is_empty() {
                     return;
                 }
@@ -131,10 +139,14 @@ impl Drop for DisplayVideoSession {
 }
 
 /// Parse an AvcC (H.264 Decoder Configuration Record) into Annex B NAL units.
-/// Returns concatenated [0x00 0x00 0x00 0x01 <NAL>] for each SPS and PPS.
-fn parse_avcc(data: &[u8]) -> Vec<u8> {
+/// Returns concatenated [0x00 0x00 0x00 0x01 <NAL>] for each SPS and PPS, plus
+/// the configured NAL length field size (1..=4 bytes; defaults to 4).
+fn parse_avcc(data: &[u8]) -> (Vec<u8>, usize) {
+    let nal_length_size = data
+        .get(4)
+        .map_or(4usize, |v| usize::from((v & 0x03) + 1));
     if data.len() < 8 {
-        return Vec::new();
+        return (Vec::new(), nal_length_size);
     }
     let mut out = Vec::new();
     let mut pos = 5; // skip version, profile, compat, level, length_size
@@ -173,17 +185,27 @@ fn parse_avcc(data: &[u8]) -> Vec<u8> {
         pos += len;
     }
 
-    out
+    (out, nal_length_size)
 }
 
 /// Convert length-prefixed NAL units (AirPlay format) to Annex B start codes.
 fn length_to_annexb(data: &[u8]) -> Vec<u8> {
+    length_to_annexb_with_nal_length_size(data, 4)
+}
+
+fn length_to_annexb_with_nal_length_size(data: &[u8], nal_length_size: usize) -> Vec<u8> {
+    if !(1..=4).contains(&nal_length_size) {
+        return Vec::new();
+    }
+
     let mut out = Vec::with_capacity(data.len());
     let mut pos = 0;
-    while pos + 4 <= data.len() {
-        let len =
-            u32::from_be_bytes([data[pos], data[pos + 1], data[pos + 2], data[pos + 3]]) as usize;
-        pos += 4;
+    while pos + nal_length_size <= data.len() {
+        let mut len_bytes = [0u8; 4];
+        len_bytes[4 - nal_length_size..]
+            .copy_from_slice(&data[pos..pos + nal_length_size]);
+        let len = u32::from_be_bytes(len_bytes) as usize;
+        pos += nal_length_size;
         if pos + len > data.len() {
             break;
         }
@@ -246,7 +268,7 @@ pub fn run_window(frame: Arc<Mutex<FrameBuffer>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{length_to_annexb, parse_avcc};
+    use super::{length_to_annexb, length_to_annexb_with_nal_length_size, parse_avcc};
 
     #[test]
     fn parse_avcc_extracts_sps_and_pps_annexb_units() {
@@ -257,7 +279,7 @@ mod tests {
             0x01, // one PPS
             0x00, 0x02, 0x68, 0xee, // PPS bytes
         ];
-        let out = parse_avcc(&avcc);
+        let (out, nal_length_size) = parse_avcc(&avcc);
         assert_eq!(
             out,
             vec![
@@ -265,6 +287,7 @@ mod tests {
                 0, 0, 0, 1, 0x68, 0xee
             ]
         );
+        assert_eq!(nal_length_size, 4);
     }
 
     #[test]
@@ -274,7 +297,21 @@ mod tests {
             0xe1, // one SPS
             0x00, 0x05, 0x67, 0x64, // claims 5 bytes, only 2 present
         ];
-        assert!(parse_avcc(&truncated).is_empty());
+        let (out, nal_length_size) = parse_avcc(&truncated);
+        assert!(out.is_empty());
+        assert_eq!(nal_length_size, 4);
+    }
+
+    #[test]
+    fn parse_avcc_reports_non_default_nal_length_size() {
+        let avcc = [
+            1, 0x64, 0, 0x1f, 0xfd, // lengthSizeMinusOne=1 => 2-byte NAL lengths
+            0, // zero SPS
+            0, // zero PPS
+        ];
+        let (out, nal_length_size) = parse_avcc(&avcc);
+        assert!(out.is_empty());
+        assert_eq!(nal_length_size, 2);
     }
 
     #[test]
@@ -301,5 +338,21 @@ mod tests {
         ];
         let out = length_to_annexb(&payload);
         assert_eq!(out, vec![0, 0, 0, 1, 0x65, 0x88]);
+    }
+
+    #[test]
+    fn length_to_annexb_supports_two_byte_length_prefixes() {
+        let payload = [
+            0, 2, 0x65, 0x88, //
+            0, 3, 0x61, 0x00, 0x0a,
+        ];
+        let out = length_to_annexb_with_nal_length_size(&payload, 2);
+        assert_eq!(
+            out,
+            vec![
+                0, 0, 0, 1, 0x65, 0x88, //
+                0, 0, 0, 1, 0x61, 0x00, 0x0a
+            ]
+        );
     }
 }

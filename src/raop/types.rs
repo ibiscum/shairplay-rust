@@ -278,6 +278,7 @@ mod tests {
     fn ap1_encryption_txt_values_match_protocol() {
         assert_eq!(Ap1Encryption::None.txt_value(), "0");
         assert_eq!(Ap1Encryption::Rsa.txt_value(), "1");
+        #[cfg(feature = "fairplay")]
         assert_eq!(Ap1Encryption::FairPlay.txt_value(), "3");
     }
 

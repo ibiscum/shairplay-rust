@@ -83,13 +83,21 @@ mod ap1_advertisement_tests {
 
     #[test]
     fn custom_order_is_preserved() {
+        #[cfg(feature = "fairplay")]
+        let encryption = vec![Ap1Encryption::FairPlay, Ap1Encryption::Rsa];
+        #[cfg(not(feature = "fairplay"))]
+        let encryption = vec![Ap1Encryption::None, Ap1Encryption::Rsa];
+
         let adv = Ap1Advertisement::try_new(
             Some(vec![Ap1Codec::Alac, Ap1Codec::Pcm]),
-            Some(vec![Ap1Encryption::FairPlay, Ap1Encryption::Rsa]),
+            Some(encryption),
         )
         .unwrap();
         assert_eq!(adv.codecs_txt(), "1,0");
+        #[cfg(feature = "fairplay")]
         assert_eq!(adv.encryption_txt(), "3,1");
+        #[cfg(not(feature = "fairplay"))]
+        assert_eq!(adv.encryption_txt(), "0,1");
     }
 
     #[test]

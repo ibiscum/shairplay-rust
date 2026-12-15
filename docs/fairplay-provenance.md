@@ -74,11 +74,13 @@ Disable the feature:
 shairplay = { version = "0.10", default-features = false }
 ```
 
-Without `fairplay` the crate contains none of this code. `Ap1Encryption::FairPlay`
-and the `/fp-setup` route are then absent, a sender that negotiates a FairPlay key is
-refused. The `video` and `hls` features need FairPlay and switch it back on.
-The AirPlay 2 discovery records still advertise the capabilities they always did.
-That configuration has not been tested against an iPhone.
+Without `fairplay`, AP1 FairPlay support and the `/fp-setup` route are absent, so a
+sender that negotiates a FairPlay key is refused. The `ap2` feature includes
+`fairplay` because AP2 senders can request `/fp-setup`; `video` and `hls` imply
+`ap2` as well. Disabling default features therefore removes AP2 and FairPlay
+support together. The AirPlay 2 discovery records still advertise the
+capabilities they always did. That configuration has not been tested against an
+iPhone.
 
 ## Contributing
 
